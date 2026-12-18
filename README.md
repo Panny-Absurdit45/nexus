@@ -1,4 +1,4 @@
-# Nexus Hierarchy Navigator
+# Stylish Folders
 
 Browse your vault as a colored, collapsible hierarchy of folders. Every folder becomes a card with its own color, its notes and quick-create buttons, so a Zettelkasten-style vault (or any folder-based system) is easy to read at a glance.
 
