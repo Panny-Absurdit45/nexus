@@ -1,10 +1,10 @@
 {
-  "id": "nexus",
-  "name": "NexusHierarchyNavigator",
+  "id": "stylishfolders",
+  "name": "Stylish Folders",
   "version": "1.3.0",
-  "minAppVersion": "1.15.1",
-  "description": "Browse your vault as a colored, collapsible folder hierarchy with custom subfolders, reusable JSON folder templates, quick note creation and one-click sync.",
-  "author": "panny-absurdit45",
+  "minAppVersion": "1.5.0",
+  "description": "Browse your vault as a colored, collapsible folder hierarchy with custom subfolders, reusable JSON folder templates, quick note creation and one-click sync",
+  "author": "Panny-Absurdit45",
   "authorUrl": "https://main.pannyabsurdit45.workers.dev",
   "isDesktopOnly": false
 }
