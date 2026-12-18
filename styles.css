@@ -1,0 +1,679 @@
+/* ------------------------------------------------------------------ */
+/* Main layout                                                         */
+/* ------------------------------------------------------------------ */
+.view-content.nexus-view-content {
+    padding: 0;
+    overflow: hidden;
+}
+
+.nexus-header-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-normal);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nexus-container {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 100%;
+    padding: 12px;
+    background-color: var(--background-primary);
+    overflow-y: auto;
+    font-family: var(--font-interface);
+    box-sizing: border-box;
+}
+
+.nexus-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.nexus-header h3.nexus-title {
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--text-normal);
+}
+
+.nexus-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.nexus-btn {
+    background-color: var(--interactive-accent);
+    color: var(--text-on-accent);
+    border: none;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 500;
+    transition: background-color 0.2s ease, transform 0.1s ease;
+}
+
+.nexus-btn:hover {
+    background-color: var(--interactive-accent-hover);
+}
+
+.nexus-btn-secondary {
+    background-color: var(--background-secondary-alt);
+    color: var(--text-muted);
+    border: 1px solid var(--background-modifier-border);
+}
+
+.nexus-btn-secondary:hover {
+    background-color: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+/* ------------------------------------------------------------------ */
+/* Hierarchy nodes                                                     */
+/* Every node gets --nx-* custom properties computed from its        */
+/* primary color (see colorVars in main.js):                          */
+/*   --nx-color      primary color (header)                             */
+/*   --nx-on         text color on top of the primary                   */
+/*   --nx-bg         box background (very transparent primary)           */
+/*   --nx-border     box border                                         */
+/*   --nx-tag-bg     text tag background                                */
+/*   --nx-tag-text   text tag text                                      */
+/* ------------------------------------------------------------------ */
+.nexus-tree-root {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: 12px;
+}
+
+.nexus-node {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-width: 0;
+}
+
+.nexus-node-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    user-select: none;
+    box-sizing: border-box;
+}
+
+.nexus-node-title {
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nexus-spacer {
+    flex: 1 1 auto;
+}
+
+.nexus-collapse-icon {
+    font-size: 0.8rem;
+    opacity: 0.9;
+}
+
+.nexus-node-menu-btn {
+    font-size: 1rem;
+    line-height: 1;
+    padding: 0 4px;
+    border-radius: 4px;
+    opacity: 0.75;
+    cursor: pointer;
+}
+
+.nexus-node-menu-btn:hover {
+    opacity: 1;
+    background-color: rgba(255, 255, 255, 0.25);
+}
+
+/* Level 0: root (centered pill) */
+.nexus-node.depth-0 > .nexus-node-header {
+    align-self: center;
+    background: var(--nx-color);
+    color: var(--nx-on);
+    padding: 6px 18px;
+    border-radius: 10px;
+    font-size: 1rem;
+    box-shadow: 0 4px 10px var(--nx-shadow);
+    margin-bottom: 14px;
+}
+
+.nexus-node.depth-0.is-collapsed > .nexus-node-header {
+    margin-bottom: 0;
+}
+
+.nexus-branches {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    gap: 16px;
+}
+
+/* Level 1: branches (like Art and Logic) */
+.nexus-node.depth-1 {
+    background-color: var(--nx-bg);
+    border: 1px solid var(--nx-border);
+    border-radius: 12px;
+    padding: 10px;
+    transition: all 0.2s ease;
+}
+
+.nexus-node.depth-1 > .nexus-node-header {
+    background: var(--nx-color);
+    color: var(--nx-on);
+    padding: 6px 12px;
+    border-radius: 8px;
+}
+
+.nexus-node.depth-1 > .nexus-node-header .nexus-node-title {
+    font-size: 1rem;
+}
+
+.nexus-levels {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 10px;
+    width: 100%;
+}
+
+/* Level 2 and deeper: cards (like Lv-1/2/3) */
+.nexus-node.depth-2 {
+    background-color: var(--background-secondary);
+    border: 1px solid var(--background-modifier-border);
+    border-left: 3px solid var(--nx-color);
+    border-radius: 10px;
+    padding: 10px;
+    gap: 8px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+    transition: border-color 0.2s ease;
+}
+
+.nexus-node.depth-2:hover {
+    border-color: var(--nx-color);
+}
+
+.nexus-node.depth-2 > .nexus-node-header .nexus-node-title {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background-color: var(--nx-tag-bg);
+    color: var(--nx-tag-text);
+}
+
+.nexus-node.depth-2 > .nexus-node-header .nexus-collapse-icon,
+.nexus-node.depth-2 > .nexus-node-header .nexus-node-menu-btn {
+    color: var(--nx-tag-text);
+}
+
+.nexus-node.depth-2 > .nexus-node-header .nexus-node-menu-btn:hover {
+    background-color: var(--nx-tag-bg);
+}
+
+.nexus-card-title {
+    font-weight: 700;
+    font-size: 0.92rem;
+    color: var(--text-normal);
+}
+
+.nexus-file-badge {
+    font-size: 0.7rem;
+    background: var(--background-primary);
+    padding: 2px 6px;
+    border-radius: 8px;
+    color: var(--text-muted);
+    border: 1px solid var(--background-modifier-border);
+    white-space: nowrap;
+}
+
+.nexus-empty-text {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    font-style: italic;
+    padding: 4px 2px;
+}
+
+/* Subfolders inside a card: indented block */
+.nexus-node.depth-2 > .nexus-levels {
+    margin-top: 4px;
+    padding-left: 6px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Files                                                               */
+/* ------------------------------------------------------------------ */
+.nexus-file-list {
+    max-height: 160px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+}
+
+.nexus-file-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background-color: var(--background-primary);
+    font-size: 0.8rem;
+    color: var(--text-normal);
+    transition: background-color 0.15s ease;
+}
+
+.nexus-file-item:hover {
+    background-color: var(--background-modifier-hover);
+}
+
+.nexus-file-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    flex-grow: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nexus-file-icon {
+    font-size: 0.85rem;
+    opacity: 0.8;
+}
+
+.nexus-file-actions {
+    display: flex;
+    gap: 4px;
+}
+
+.nexus-action-icon {
+    cursor: pointer;
+    font-size: 0.8rem;
+    padding: 2px;
+    border-radius: 4px;
+    opacity: 0.7;
+    transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.nexus-action-icon:hover {
+    opacity: 1;
+    background-color: var(--background-modifier-hover);
+}
+
+/* Creation toolbar */
+.nexus-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--background-modifier-border);
+}
+
+.nexus-add-btn {
+    flex: 1;
+    min-width: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 2px;
+    font-size: 0.74rem;
+    border-radius: 5px;
+    border: 1px solid var(--background-modifier-border);
+    background-color: var(--background-primary);
+    color: var(--text-normal);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.nexus-add-btn:hover {
+    background-color: var(--nx-color, var(--interactive-accent));
+    color: var(--nx-on, var(--text-on-accent));
+    border-color: var(--nx-color, var(--interactive-accent));
+}
+
+/* ------------------------------------------------------------------ */
+/* Temp_Files                                                          */
+/* ------------------------------------------------------------------ */
+.nexus-temp {
+    border: 1px dashed var(--background-modifier-border-hover);
+    border-radius: 10px;
+    padding: 10px;
+    background-color: var(--background-secondary);
+}
+
+.nexus-temp-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 4px;
+    color: var(--text-muted);
+}
+
+/* ------------------------------------------------------------------ */
+/* Modals                                                              */
+/* ------------------------------------------------------------------ */
+.nexus-modal-input-container {
+    margin: 16px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.nexus-modal-input {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--background-modifier-border);
+    background-color: var(--background-primary);
+    color: var(--text-normal);
+    font-size: 0.95rem;
+    box-sizing: border-box;
+}
+
+.nexus-modal-input:focus {
+    border-color: var(--interactive-accent);
+    outline: none;
+}
+
+.nexus-modal-btn-container {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.nexus-modal-label {
+    margin: 12px 0 4px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.nexus-modal-hint {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin: 8px 0 12px;
+    line-height: 1.4;
+}
+
+.nexus-modal-error {
+    min-height: 1.2em;
+    margin-top: 8px;
+    font-size: 0.82rem;
+    color: var(--text-error);
+}
+
+.nexus-swatch-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.nexus-color-input {
+    width: 36px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+}
+
+.nexus-swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid transparent;
+    box-sizing: border-box;
+    background: var(--swatch, var(--background-modifier-border));
+}
+
+.nexus-swatch.is-selected {
+    border-color: var(--text-normal);
+}
+
+/* "No color" swatch: diagonal line on a neutral disc */
+.nexus-swatch.nexus-swatch-none {
+    background: linear-gradient(135deg, transparent 45%, var(--text-faint) 45%, var(--text-faint) 55%, transparent 55%), var(--background-secondary);
+    border-color: var(--background-modifier-border);
+}
+
+.nexus-swatch.nexus-swatch-none.is-selected {
+    border-color: var(--text-normal);
+}
+
+.nexus-modal-preview {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid var(--nx-border);
+    background: var(--nx-bg);
+}
+
+.nexus-preview-pill {
+    padding: 4px 12px;
+    border-radius: 8px;
+    font-weight: 700;
+    font-size: 0.9rem;
+    background: var(--nx-color);
+    color: var(--nx-on);
+}
+
+.nexus-preview-tag {
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    background: var(--nx-tag-bg);
+    color: var(--nx-tag-text);
+}
+
+/* Folders found by the sync that have no color yet */
+.nexus-node.is-colorless {
+    border-style: dashed;
+}
+
+.nexus-add-color-hint {
+    margin-left: 8px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px dashed var(--text-faint);
+    font-size: 0.7rem;
+    font-weight: 500;
+    text-transform: none;
+    color: var(--text-muted);
+    background: transparent;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.nexus-add-color-hint:hover {
+    color: var(--text-normal);
+    border-color: var(--text-muted);
+    background: var(--background-modifier-hover);
+}
+
+/* Templates modal */
+.nexus-templates-modal {
+    max-width: 520px;
+}
+
+.nexus-tpl-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 50vh;
+    overflow-y: auto;
+}
+
+.nexus-tpl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 8px;
+    background-color: var(--background-secondary);
+}
+
+.nexus-tpl-info {
+    min-width: 0;
+    flex: 1 1 140px;
+}
+
+.nexus-tpl-name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nexus-tpl-meta {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.nexus-tpl-actions {
+    display: flex;
+    gap: 6px;
+}
+
+/* Path bar and search */
+.nexus-pathbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 8px;
+    padding: 4px 6px 4px 10px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 8px;
+    background: var(--background-secondary);
+}
+
+.nexus-path-crumbs {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.nexus-crumb {
+    cursor: pointer;
+    padding: 0 2px;
+    border-radius: 4px;
+}
+
+.nexus-crumb:hover {
+    color: var(--text-normal);
+    background: var(--background-modifier-hover);
+}
+
+.nexus-crumb.is-file {
+    cursor: default;
+    color: var(--text-normal);
+    font-weight: 600;
+}
+
+.nexus-crumb-sep {
+    color: var(--text-faint);
+}
+
+.nexus-copy-btn {
+    flex: 0 0 auto;
+}
+
+.nexus-searchbar {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.nexus-search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.nexus-result-item {
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.nexus-result-path {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.72rem;
+    color: var(--text-faint);
+}
+
+.nexus-search-results {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+/* Selection and drag and drop */
+.nexus-node.is-selected > .nexus-node-header {
+    outline: 2px solid var(--text-accent, var(--interactive-accent));
+    outline-offset: 1px;
+}
+
+.nexus-file-item.is-selected {
+    outline: 2px solid var(--text-accent, var(--interactive-accent));
+    outline-offset: -1px;
+}
+
+.nexus-node-header[draggable="true"],
+.nexus-file-item[draggable="true"] {
+    cursor: grab;
+}
+
+.is-dragging {
+    opacity: 0.45;
+}
+
+.nexus-node.is-drop-target,
+.nexus-temp.is-drop-target {
+    outline: 2px dashed var(--interactive-accent);
+    outline-offset: 2px;
+    background-color: var(--background-modifier-hover);
+}

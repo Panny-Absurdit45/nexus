@@ -1,0 +1,117 @@
+# Nexus Hierarchy Navigator
+
+Browse your vault as a colored, collapsible hierarchy of folders. Every folder becomes a card with its own color, its notes and quick-create buttons, so a Zettelkasten-style vault (or any folder-based system) is easy to read at a glance.
+
+On first run the plugin looks at your vault. If it has no folders yet, it creates a starting hierarchy (`Mind` → `Art` / `Logic` → `Lv-1`, `Lv-2`, `Lv-3`). If the vault already has folders, it simply shows them all, without colors, under the vault name: add colors, labels and structure whenever you like. You can edit the hierarchy freely and save it as a reusable template.
+
+## Features
+
+- **Hierarchy view** – a tab (or sidebar) that shows the folders of the hierarchy as nested, color-coded cards with the notes they contain.
+- **Custom folders and colors** – add subfolders or sibling folders at any depth (up to 9 levels), give each one a name, an optional label and a primary color. Backgrounds, borders and text tags are derived automatically as lighter or darker variants of that color.
+- **Collapse everything** – every folder and subfolder can be collapsed. Use the toolbar buttons or the context menu to collapse or expand a whole branch. The state is remembered.
+- **Sync with the vault** – folders you create, delete or move in the normal file explorer are picked up when you press the refresh button (or run the *Sync folders with the vault* command).
+  - New folders appear in the view with no description and a neutral grey "colorless" style marked **Add color to folder**. Click it to choose a color later.
+  - Folders deleted from the vault disappear from the view.
+  - Folders you move or rename in the file explorer are followed live and keep their color, label and collapsed state.
+  - Hidden folders (starting with a dot) and names Obsidian cannot use are ignored. Only the folders under the root of the hierarchy are scanned.
+- **Folder templates (JSON)** – save the whole hierarchy, or just one branch, as a template. Templates contain only folder names, labels and colors (never files). Apply a template, insert one inside a folder, import or export JSON files, and reuse them in a new vault.
+- **`Temp_Files` safety net** – when a hierarchy change leaves files in a folder that no longer exists, the plugin looks for a folder with the same name in the new hierarchy and moves the files there. If there is no unambiguous match, the files go to a `Temp_Files` folder, so nothing is lost.
+- **Drag and drop** – drag a file or a folder onto another folder (or onto the vault name, to move it to the top level) just like in the normal file explorer. Name collisions never overwrite anything, and a folder cannot be moved into itself. Drag and drop needs a mouse or a stylus; touch screens are not supported yet.
+- **Search** – a search box filters every file of the vault by name or path (all words must match). Click a result to open it.
+- **Path bar** – shows the location of the last folder or file you clicked as clickable breadcrumbs, with a button that copies the path to the clipboard.
+- **Quick creation** – in every card: new Markdown note, note from template, Excalidraw drawing, canvas, code file.
+
+## Usage
+
+1. Click the **layout grid** icon in the ribbon, or run **Open navigator** from the command palette. **Open navigator in the sidebar** opens it in the left sidebar.
+2. Use the `⋯` menu on any folder (or right-click its header) to edit the name and color, add subfolders, collapse its branch, save it as a template or remove it from the hierarchy.
+3. Use the toolbar at the top of the view:
+
+| Button | Action |
+| --- | --- |
+| 📁 | Create the folders of the hierarchy that do not exist yet |
+| 🌳 | Manage folder templates (save, apply, import, export, delete) |
+| ⏫ / ⏬ | Collapse / expand all folders |
+| 🔄 | Refresh the view and sync folders with the vault |
+
+### Commands
+
+- Open navigator
+- Open navigator in the sidebar
+- Manage folder templates
+- Sync folders with the vault
+- Collapse all folders
+- Expand all folders
+- Show all vault folders in the hierarchy
+
+No hotkeys are assigned by default. You can set your own in *Settings → Hotkeys*.
+
+### Settings
+
+- **Note templates folder** – the folder that holds your note templates (default: `Templates`). Its Markdown notes are offered by the *Template* button of each card.
+- **Show all vault folders** – replaces the hierarchy with the real folders of the vault (without colors). Files are not touched.
+
+## Folder templates
+
+Templates are JSON files stored in the plugin's own folder: `.obsidian/plugins/nexus-hierarchy-navigator/templates/` (the configuration folder name may differ in your vault). To reuse them in another vault, install the plugin there and copy that folder, or use **Export** and **Import JSON** in the templates dialog.
+
+A template looks like this:
+
+```json
+{
+  "nexusTemplate": 1,
+  "name": "My template",
+  "tree": {
+    "name": "Projects",
+    "color": "#14b8a6",
+    "children": [
+      { "name": "Active", "color": "#22c55e", "children": [] },
+      { "name": "Archive", "label": "Finished work", "color": null, "children": [] }
+    ]
+  }
+}
+```
+
+`color` is a `#rrggbb` value, or `null` for a colorless folder. `label` is optional. Templates are validated when loaded (name rules, depth up to 9 levels, up to 300 folders).
+
+## Important notes
+
+- **The plugin changes your files.** Applying a template, removing a folder from the hierarchy or renaming a folder from the plugin renames or moves real folders and files in your vault. Obsidian updates links automatically when files are moved. Folders left empty are deleted through Obsidian's own trash setting (*Settings → Files and links → Deleted files*). Applying a template, removing a folder from the hierarchy and replacing the hierarchy with the vault folders ask for confirmation first.
+- Dragging a file or folder moves it for real (Obsidian updates links). Folder sync never deletes folders or files: it only updates what the plugin *shows*.
+- Not part of the hierarchy: anything outside the root folder, and subfolders you have not synced yet.
+
+## Optional integrations
+
+Code files in a card show two small buttons that work with other community plugins, if you have them installed and enabled:
+
+- **VSCode Editor** (`vscode-editor`) – opens the file with that plugin's editor.
+- **Terminal** (`terminal`) – runs one of that plugin's "open terminal" commands.
+
+To detect these plugins the buttons read Obsidian's internal `app.plugins` and `app.commands` objects, which are not part of the official API. Nothing breaks if they are missing: the buttons simply show a notice.
+
+## Privacy and disclosures
+
+- No network requests, no accounts, no payments, no ads and no telemetry.
+- All data stays in your vault: the hierarchy, collapsed state and settings are stored in the plugin's `data.json`, and templates in the plugin's `templates` folder.
+- Template import reads only the JSON file you choose. Export creates a normal file download.
+- Works on desktop and mobile.
+
+## Installation
+
+### From the community plugins directory
+
+Open *Settings → Community plugins → Browse*, search for **Nexus Hierarchy Navigator**, then install and enable it.
+
+### Manual installation
+
+1. Download `main.js`, `manifest.json` and `styles.css` from the latest release.
+2. Put them in `<your vault>/.obsidian/plugins/nexus-hierarchy-navigator/`.
+3. Reload Obsidian and enable the plugin in *Settings → Community plugins*.
+
+## Development
+
+The plugin is plain JavaScript (no build step). Edit `main.js` and `styles.css`, then reload Obsidian. To publish a release, set the new version in `manifest.json` and `versions.json`, then push a tag with exactly that version (for example `1.3.0`, without a `v`). The included GitHub Actions workflow attaches `main.js`, `manifest.json` and `styles.css` to the release.
+
+## License
+
+[MIT](LICENSE)
