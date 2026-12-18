@@ -1,10 +1,10 @@
 {
-  "id": "nexus-hierarchy-navigator",
-  "name": "Nexus Hierarchy Navigator",
+  "id": "nexus",
+  "name": "NexusHierarchyNavigator",
   "version": "1.3.0",
-  "minAppVersion": "1.6.6",
+  "minAppVersion": "1.15.1",
   "description": "Browse your vault as a colored, collapsible folder hierarchy with custom subfolders, reusable JSON folder templates, quick note creation and one-click sync.",
-  "author": "YOUR NAME",
-  "authorUrl": "https://github.com/YOUR-USERNAME",
+  "author": "panny-absurdit45",
+  "authorUrl": "https://main.pannyabsurdit45.workers.dev",
   "isDesktopOnly": false
 }
