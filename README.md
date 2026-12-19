@@ -148,7 +148,8 @@ Open *Settings → Community plugins → Browse*, search for **Stylish Folders**
 
 ## Development
 
-The plugin is plain JavaScript (no build step). Edit `main.js` and `styles.css`, then reload Obsidian. To publish a release, set the new version in `manifest.json` and `versions.json`, then push a tag with exactly that version (for example `1.4.0`, without a `v`). The included GitHub Actions workflow attaches `main.js`, `manifest.json` and `styles.css` to the release.
+The plugin is plain JavaScript with no build step. If you want to modify the plugin for whatever you need, edit main.js and styles.css, then reload Obsidian.
+Folder templates are saved in .json format inside a local folder inside your currently installed version of the plugin, you can move/copy your personalized .json's inside an outside folder if you want to save a copy of them or edit them directly with an IDE to apply whatever changes you want.
 
 ## ⚠️ Disclaimer
 
