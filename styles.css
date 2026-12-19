@@ -1,12 +1,12 @@
 /* ------------------------------------------------------------------ */
 /* Main layout                                                         */
 /* ------------------------------------------------------------------ */
-.view-content.nexus-view-content {
+.view-content.stylish-view-content {
     padding: 0;
     overflow: hidden;
 }
 
-.nexus-header-label {
+.stylish-header-label {
     font-size: 0.8rem;
     font-weight: 600;
     color: var(--text-normal);
@@ -15,7 +15,7 @@
     white-space: nowrap;
 }
 
-.nexus-container {
+.stylish-container {
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -27,7 +27,7 @@
     box-sizing: border-box;
 }
 
-.nexus-header {
+.stylish-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -38,20 +38,20 @@
     border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.nexus-header h3.nexus-title {
+.stylish-header h3.stylish-title {
     margin: 0;
     font-size: 1.1rem;
     font-weight: 700;
     color: var(--text-normal);
 }
 
-.nexus-actions {
+.stylish-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
 }
 
-.nexus-btn {
+.stylish-btn {
     background-color: var(--interactive-accent);
     color: var(--text-on-accent);
     border: none;
@@ -63,17 +63,17 @@
     transition: background-color 0.2s ease, transform 0.1s ease;
 }
 
-.nexus-btn:hover {
+.stylish-btn:hover {
     background-color: var(--interactive-accent-hover);
 }
 
-.nexus-btn-secondary {
+.stylish-btn-secondary {
     background-color: var(--background-secondary-alt);
     color: var(--text-muted);
     border: 1px solid var(--background-modifier-border);
 }
 
-.nexus-btn-secondary:hover {
+.stylish-btn-secondary:hover {
     background-color: var(--background-modifier-hover);
     color: var(--text-normal);
 }
@@ -89,7 +89,7 @@
 /*   --nx-tag-bg     text tag background                                */
 /*   --nx-tag-text   text tag text                                      */
 /* ------------------------------------------------------------------ */
-.nexus-tree-root {
+.stylish-tree-root {
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -97,7 +97,7 @@
     gap: 12px;
 }
 
-.nexus-node {
+.stylish-node {
     width: 100%;
     display: flex;
     flex-direction: column;
@@ -105,7 +105,7 @@
     min-width: 0;
 }
 
-.nexus-node-header {
+.stylish-node-header {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -114,23 +114,23 @@
     box-sizing: border-box;
 }
 
-.nexus-node-title {
+.stylish-node-title {
     font-weight: 700;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.nexus-spacer {
+.stylish-spacer {
     flex: 1 1 auto;
 }
 
-.nexus-collapse-icon {
+.stylish-collapse-icon {
     font-size: 0.8rem;
     opacity: 0.9;
 }
 
-.nexus-node-menu-btn {
+.stylish-node-menu-btn {
     font-size: 1rem;
     line-height: 1;
     padding: 0 4px;
@@ -139,13 +139,13 @@
     cursor: pointer;
 }
 
-.nexus-node-menu-btn:hover {
+.stylish-node-menu-btn:hover {
     opacity: 1;
     background-color: rgba(255, 255, 255, 0.25);
 }
 
 /* Level 0: root (centered pill) */
-.nexus-node.depth-0 > .nexus-node-header {
+.stylish-node.depth-0 > .stylish-node-header {
     align-self: center;
     background: var(--nx-color);
     color: var(--nx-on);
@@ -156,11 +156,11 @@
     margin-bottom: 14px;
 }
 
-.nexus-node.depth-0.is-collapsed > .nexus-node-header {
+.stylish-node.depth-0.is-collapsed > .stylish-node-header {
     margin-bottom: 0;
 }
 
-.nexus-branches {
+.stylish-branches {
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -168,7 +168,7 @@
 }
 
 /* Level 1: branches (like Art and Logic) */
-.nexus-node.depth-1 {
+.stylish-node.depth-1 {
     background-color: var(--nx-bg);
     border: 1px solid var(--nx-border);
     border-radius: 12px;
@@ -176,18 +176,18 @@
     transition: all 0.2s ease;
 }
 
-.nexus-node.depth-1 > .nexus-node-header {
+.stylish-node.depth-1 > .stylish-node-header {
     background: var(--nx-color);
     color: var(--nx-on);
     padding: 6px 12px;
     border-radius: 8px;
 }
 
-.nexus-node.depth-1 > .nexus-node-header .nexus-node-title {
+.stylish-node.depth-1 > .stylish-node-header .stylish-node-title {
     font-size: 1rem;
 }
 
-.nexus-levels {
+.stylish-levels {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -196,7 +196,7 @@
 }
 
 /* Level 2 and deeper: cards (like Lv-1/2/3) */
-.nexus-node.depth-2 {
+.stylish-node.depth-2 {
     background-color: var(--background-secondary);
     border: 1px solid var(--background-modifier-border);
     border-left: 3px solid var(--nx-color);
@@ -207,11 +207,11 @@
     transition: border-color 0.2s ease;
 }
 
-.nexus-node.depth-2:hover {
+.stylish-node.depth-2:hover {
     border-color: var(--nx-color);
 }
 
-.nexus-node.depth-2 > .nexus-node-header .nexus-node-title {
+.stylish-node.depth-2 > .stylish-node-header .stylish-node-title {
     font-size: 0.72rem;
     text-transform: uppercase;
     padding: 2px 6px;
@@ -220,22 +220,22 @@
     color: var(--nx-tag-text);
 }
 
-.nexus-node.depth-2 > .nexus-node-header .nexus-collapse-icon,
-.nexus-node.depth-2 > .nexus-node-header .nexus-node-menu-btn {
+.stylish-node.depth-2 > .stylish-node-header .stylish-collapse-icon,
+.stylish-node.depth-2 > .stylish-node-header .stylish-node-menu-btn {
     color: var(--nx-tag-text);
 }
 
-.nexus-node.depth-2 > .nexus-node-header .nexus-node-menu-btn:hover {
+.stylish-node.depth-2 > .stylish-node-header .stylish-node-menu-btn:hover {
     background-color: var(--nx-tag-bg);
 }
 
-.nexus-card-title {
+.stylish-card-title {
     font-weight: 700;
     font-size: 0.92rem;
     color: var(--text-normal);
 }
 
-.nexus-file-badge {
+.stylish-file-badge {
     font-size: 0.7rem;
     background: var(--background-primary);
     padding: 2px 6px;
@@ -245,7 +245,7 @@
     white-space: nowrap;
 }
 
-.nexus-empty-text {
+.stylish-empty-text {
     font-size: 0.78rem;
     color: var(--text-muted);
     font-style: italic;
@@ -253,7 +253,7 @@
 }
 
 /* Subfolders inside a card: indented block */
-.nexus-node.depth-2 > .nexus-levels {
+.stylish-node.depth-2 > .stylish-levels {
     margin-top: 4px;
     padding-left: 6px;
 }
@@ -261,7 +261,7 @@
 /* ------------------------------------------------------------------ */
 /* Files                                                               */
 /* ------------------------------------------------------------------ */
-.nexus-file-list {
+.stylish-file-list {
     max-height: 160px;
     overflow-y: auto;
     display: flex;
@@ -270,7 +270,7 @@
     margin-top: 6px;
 }
 
-.nexus-file-item {
+.stylish-file-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -282,11 +282,11 @@
     transition: background-color 0.15s ease;
 }
 
-.nexus-file-item:hover {
+.stylish-file-item:hover {
     background-color: var(--background-modifier-hover);
 }
 
-.nexus-file-name {
+.stylish-file-name {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -297,17 +297,17 @@
     white-space: nowrap;
 }
 
-.nexus-file-icon {
+.stylish-file-icon {
     font-size: 0.85rem;
     opacity: 0.8;
 }
 
-.nexus-file-actions {
+.stylish-file-actions {
     display: flex;
     gap: 4px;
 }
 
-.nexus-action-icon {
+.stylish-action-icon {
     cursor: pointer;
     font-size: 0.8rem;
     padding: 2px;
@@ -316,13 +316,13 @@
     transition: opacity 0.15s ease, background-color 0.15s ease;
 }
 
-.nexus-action-icon:hover {
+.stylish-action-icon:hover {
     opacity: 1;
     background-color: var(--background-modifier-hover);
 }
 
 /* Creation toolbar */
-.nexus-card-actions {
+.stylish-card-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
@@ -331,7 +331,7 @@
     border-top: 1px dashed var(--background-modifier-border);
 }
 
-.nexus-add-btn {
+.stylish-add-btn {
     flex: 1;
     min-width: 60px;
     display: flex;
@@ -347,7 +347,7 @@
     white-space: nowrap;
 }
 
-.nexus-add-btn:hover {
+.stylish-add-btn:hover {
     background-color: var(--nx-color, var(--interactive-accent));
     color: var(--nx-on, var(--text-on-accent));
     border-color: var(--nx-color, var(--interactive-accent));
@@ -356,14 +356,14 @@
 /* ------------------------------------------------------------------ */
 /* Temp_Files                                                          */
 /* ------------------------------------------------------------------ */
-.nexus-temp {
+.stylish-temp {
     border: 1px dashed var(--background-modifier-border-hover);
     border-radius: 10px;
     padding: 10px;
     background-color: var(--background-secondary);
 }
 
-.nexus-temp-header {
+.stylish-temp-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -375,14 +375,14 @@
 /* ------------------------------------------------------------------ */
 /* Modals                                                              */
 /* ------------------------------------------------------------------ */
-.nexus-modal-input-container {
+.stylish-modal-input-container {
     margin: 16px 0;
     display: flex;
     flex-direction: column;
     gap: 6px;
 }
 
-.nexus-modal-input {
+.stylish-modal-input {
     width: 100%;
     padding: 8px 12px;
     border-radius: 6px;
@@ -393,12 +393,12 @@
     box-sizing: border-box;
 }
 
-.nexus-modal-input:focus {
+.stylish-modal-input:focus {
     border-color: var(--interactive-accent);
     outline: none;
 }
 
-.nexus-modal-btn-container {
+.stylish-modal-btn-container {
     display: flex;
     justify-content: flex-end;
     flex-wrap: wrap;
@@ -406,35 +406,35 @@
     margin-top: 16px;
 }
 
-.nexus-modal-label {
+.stylish-modal-label {
     margin: 12px 0 4px;
     font-size: 0.82rem;
     font-weight: 600;
     color: var(--text-muted);
 }
 
-.nexus-modal-hint {
+.stylish-modal-hint {
     font-size: 0.85rem;
     color: var(--text-muted);
     margin: 8px 0 12px;
     line-height: 1.4;
 }
 
-.nexus-modal-error {
+.stylish-modal-error {
     min-height: 1.2em;
     margin-top: 8px;
     font-size: 0.82rem;
     color: var(--text-error);
 }
 
-.nexus-swatch-row {
+.stylish-swatch-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
 }
 
-.nexus-color-input {
+.stylish-color-input {
     width: 36px;
     height: 28px;
     padding: 0;
@@ -444,7 +444,7 @@
     cursor: pointer;
 }
 
-.nexus-swatch {
+.stylish-swatch {
     width: 22px;
     height: 22px;
     border-radius: 50%;
@@ -454,21 +454,21 @@
     background: var(--swatch, var(--background-modifier-border));
 }
 
-.nexus-swatch.is-selected {
+.stylish-swatch.is-selected {
     border-color: var(--text-normal);
 }
 
 /* "No color" swatch: diagonal line on a neutral disc */
-.nexus-swatch.nexus-swatch-none {
+.stylish-swatch.stylish-swatch-none {
     background: linear-gradient(135deg, transparent 45%, var(--text-faint) 45%, var(--text-faint) 55%, transparent 55%), var(--background-secondary);
     border-color: var(--background-modifier-border);
 }
 
-.nexus-swatch.nexus-swatch-none.is-selected {
+.stylish-swatch.stylish-swatch-none.is-selected {
     border-color: var(--text-normal);
 }
 
-.nexus-modal-preview {
+.stylish-modal-preview {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -479,7 +479,7 @@
     background: var(--nx-bg);
 }
 
-.nexus-preview-pill {
+.stylish-preview-pill {
     padding: 4px 12px;
     border-radius: 8px;
     font-weight: 700;
@@ -488,7 +488,7 @@
     color: var(--nx-on);
 }
 
-.nexus-preview-tag {
+.stylish-preview-tag {
     padding: 2px 6px;
     border-radius: 4px;
     font-size: 0.72rem;
@@ -499,11 +499,11 @@
 }
 
 /* Folders found by the sync that have no color yet */
-.nexus-node.is-colorless {
+.stylish-node.is-colorless {
     border-style: dashed;
 }
 
-.nexus-add-color-hint {
+.stylish-add-color-hint {
     margin-left: 8px;
     padding: 1px 8px;
     border-radius: 999px;
@@ -517,18 +517,18 @@
     white-space: nowrap;
 }
 
-.nexus-add-color-hint:hover {
+.stylish-add-color-hint:hover {
     color: var(--text-normal);
     border-color: var(--text-muted);
     background: var(--background-modifier-hover);
 }
 
 /* Templates modal */
-.nexus-templates-modal {
+.stylish-templates-modal {
     max-width: 520px;
 }
 
-.nexus-tpl-list {
+.stylish-tpl-list {
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -536,7 +536,7 @@
     overflow-y: auto;
 }
 
-.nexus-tpl-row {
+.stylish-tpl-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -548,30 +548,30 @@
     background-color: var(--background-secondary);
 }
 
-.nexus-tpl-info {
+.stylish-tpl-info {
     min-width: 0;
     flex: 1 1 140px;
 }
 
-.nexus-tpl-name {
+.stylish-tpl-name {
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.nexus-tpl-meta {
+.stylish-tpl-meta {
     font-size: 0.75rem;
     color: var(--text-muted);
 }
 
-.nexus-tpl-actions {
+.stylish-tpl-actions {
     display: flex;
     gap: 6px;
 }
 
 /* Path bar and search */
-.nexus-pathbar {
+.stylish-pathbar {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -582,7 +582,7 @@
     background: var(--background-secondary);
 }
 
-.nexus-path-crumbs {
+.stylish-path-crumbs {
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
@@ -594,48 +594,48 @@
     overflow-wrap: anywhere;
 }
 
-.nexus-crumb {
+.stylish-crumb {
     cursor: pointer;
     padding: 0 2px;
     border-radius: 4px;
 }
 
-.nexus-crumb:hover {
+.stylish-crumb:hover {
     color: var(--text-normal);
     background: var(--background-modifier-hover);
 }
 
-.nexus-crumb.is-file {
+.stylish-crumb.is-file {
     cursor: default;
     color: var(--text-normal);
     font-weight: 600;
 }
 
-.nexus-crumb-sep {
+.stylish-crumb-sep {
     color: var(--text-faint);
 }
 
-.nexus-copy-btn {
+.stylish-copy-btn {
     flex: 0 0 auto;
 }
 
-.nexus-searchbar {
+.stylish-searchbar {
     display: flex;
     gap: 6px;
     margin-bottom: 10px;
 }
 
-.nexus-search-input {
+.stylish-search-input {
     flex: 1 1 auto;
     min-width: 0;
 }
 
-.nexus-result-item {
+.stylish-result-item {
     justify-content: space-between;
     gap: 8px;
 }
 
-.nexus-result-path {
+.stylish-result-path {
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
@@ -645,25 +645,25 @@
     color: var(--text-faint);
 }
 
-.nexus-search-results {
+.stylish-search-results {
     display: flex;
     flex-direction: column;
     gap: 4px;
 }
 
 /* Selection and drag and drop */
-.nexus-node.is-selected > .nexus-node-header {
+.stylish-node.is-selected > .stylish-node-header {
     outline: 2px solid var(--text-accent, var(--interactive-accent));
     outline-offset: 1px;
 }
 
-.nexus-file-item.is-selected {
+.stylish-file-item.is-selected {
     outline: 2px solid var(--text-accent, var(--interactive-accent));
     outline-offset: -1px;
 }
 
-.nexus-node-header[draggable="true"],
-.nexus-file-item[draggable="true"] {
+.stylish-node-header[draggable="true"],
+.stylish-file-item[draggable="true"] {
     cursor: grab;
 }
 
@@ -671,9 +671,69 @@
     opacity: 0.45;
 }
 
-.nexus-node.is-drop-target,
-.nexus-temp.is-drop-target {
+.stylish-node.is-drop-target,
+.stylish-temp.is-drop-target {
     outline: 2px dashed var(--interactive-accent);
     outline-offset: 2px;
     background-color: var(--background-modifier-hover);
+}
+
+/* Show all files button */
+.stylish-show-more {
+    margin: 4px 0 0;
+    align-self: flex-start;
+}
+
+/* Multiple selection */
+.stylish-select-count {
+    font-size: 0.8em;
+    white-space: nowrap;
+    color: var(--text-muted);
+}
+
+.stylish-select-mode.is-active {
+    background-color: var(--interactive-accent);
+    color: var(--text-on-accent);
+}
+
+.stylish-file-item.is-selected {
+    background-color: var(--background-modifier-hover);
+}
+
+/* Merge windows */
+.stylish-merge-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0;
+    max-height: 50vh;
+    overflow-y: auto;
+}
+
+.stylish-merge-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.stylish-merge-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.stylish-merge-option {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    margin-bottom: 8px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m, 6px);
+}
+
+.stylish-merge-option-title {
+    font-weight: 600;
 }

@@ -1,14 +1,17 @@
 'use strict';
 
 const {
-    Plugin: ObsidianPlugin, ItemView, Notice, TFolder, TFile, Menu, Modal,
-    TextComponent, PluginSettingTab, Setting, normalizePath
+    Plugin: ObsidianPlugin, ItemView, Notice, TFolder, TFile, Menu, Modal, FuzzySuggestModal,
+    TextComponent, PluginSettingTab, Setting, normalizePath, addIcon
 } = require('obsidian');
 
-const VIEW_TYPE_NEXUS = 'nexus-hierarchy-view';
+const VIEW_TYPE_STYLISH = 'stylish-folders-view';
 const TEMP_FOLDER = 'Temp_Files';
-const MAX_DEPTH = 8;      // root is depth 0, so 9 folder levels in total
-const MAX_NODES = 300;
+// Safety limits only (they protect against a corrupted data file). Folders are loaded when opened,
+// so real vaults never get near them.
+const MAX_DEPTH = 32;
+const MAX_NODES = 20000;
+const MAX_FILES_SHOWN = 200;   // files listed per folder before "Show all"
 const DEFAULT_COLOR = '#8b5cf6';
 const DEFAULT_TEMPLATES_FOLDER = 'Templates';
 const VIRTUAL_ROOT_NAME = 'Vault';
@@ -139,6 +142,7 @@ function sanitizeNode(raw, depth, ctx, isRoot) {
     // A missing or invalid color means "colorless" (null), shown in neutral tones.
     const node = { name, color: normHex(raw.color, null) };
     if (isVirtual) node.virtual = true;
+    if (!isRoot && raw.lazy === true) node.lazy = true;   // subfolders not read from the vault yet
     if (typeof raw.label === 'string' && raw.label.trim()) node.label = raw.label.trim().slice(0, 80);
     node.children = [];
     const seen = new Set();
@@ -169,6 +173,13 @@ function parentOf(path) {
     return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
 }
 
+// Templates describe folders only: the "not loaded yet" marker must not leak into them
+function stripLazy(node) {
+    delete node.lazy;
+    node.children.forEach(stripLazy);
+    return node;
+}
+
 function joinPath(base, name) {
     return base ? `${base}/${name}` : name;
 }
@@ -194,11 +205,23 @@ function plural(n, one, many) {
     return `${n} ${n === 1 ? one : many}`;
 }
 
+// File names may include the extension; the same characters are refused as in Obsidian
+function validateFullFileName(name) {
+    if (!name) return 'The name cannot be empty.';
+    if (name === '.' || name === '..') return 'This name is not allowed.';
+    if (/[\\/:*?"<>|]/.test(name)) return 'A file name cannot contain \\ / : * ? " < > |';
+    if (/[. ]$/.test(name)) return 'A file name cannot end with a dot or a space.';
+    return null;
+}
+
+// Extensions that can be joined as plain text
+const MERGEABLE_EXTENSIONS = ['md', 'txt', 'csv', 'json', 'css', 'js', 'ts', 'html', 'py', 'sh', 'sql', 'c', 'cpp'];
+
 /* ------------------------------------------------------------------ */
 /* Modals                                                              */
 /* ------------------------------------------------------------------ */
 
-class NexusInputModal extends Modal {
+class StylishInputModal extends Modal {
     constructor(app, title, defaultValue, placeholder, onSubmit, buttonText, validate) {
         super(app);
         this.title = title;
@@ -214,19 +237,19 @@ class NexusInputModal extends Modal {
         contentEl.empty();
         this.titleEl.setText(this.title);
 
-        const inputContainer = contentEl.createDiv({ cls: 'nexus-modal-input-container' });
+        const inputContainer = contentEl.createDiv({ cls: 'stylish-modal-input-container' });
         const input = new TextComponent(inputContainer);
         input.setValue(this.defaultValue);
         input.setPlaceholder(this.placeholder);
-        input.inputEl.addClass('nexus-modal-input');
+        input.inputEl.addClass('stylish-modal-input');
         input.inputEl.focus();
         input.inputEl.select();
 
-        const errorEl = contentEl.createDiv({ cls: 'nexus-modal-error' });
+        const errorEl = contentEl.createDiv({ cls: 'stylish-modal-error' });
 
-        const btnContainer = contentEl.createDiv({ cls: 'nexus-modal-btn-container' });
-        const submitBtn = btnContainer.createEl('button', { cls: 'mod-cta nexus-btn', text: this.buttonText });
-        const cancelBtn = btnContainer.createEl('button', { cls: 'nexus-btn nexus-btn-secondary', text: 'Cancel' });
+        const btnContainer = contentEl.createDiv({ cls: 'stylish-modal-btn-container' });
+        const submitBtn = btnContainer.createEl('button', { cls: 'mod-cta stylish-btn', text: this.buttonText });
+        const cancelBtn = btnContainer.createEl('button', { cls: 'stylish-btn stylish-btn-secondary', text: 'Cancel' });
 
         const submit = () => {
             const val = input.getValue().trim();
@@ -259,7 +282,134 @@ class NexusInputModal extends Modal {
     }
 }
 
-class NexusConfirmModal extends Modal {
+// Lets the user search for a folder (or the vault root) in the whole vault
+class StylishFolderPickerModal extends FuzzySuggestModal {
+    constructor(app, onChoose) {
+        super(app);
+        this.onChoose = onChoose;
+        this.setPlaceholder('Search a folder or type part of a path…');
+    }
+
+    getItems() {
+        const folders = this.app.vault.getAllLoadedFiles()
+            .filter(f => f instanceof TFolder && f.path !== '' && !f.path.startsWith('.'))
+            .map(f => f.path)
+            .sort((a, b) => a.localeCompare(b));
+        return ['', ...folders];
+    }
+
+    getItemText(path) {
+        return path || '/';
+    }
+
+    onChooseItem(path) {
+        this.onChoose(path);
+    }
+}
+
+// Merge, step 1: check and change the order in which the files are joined
+class StylishMergeOrderModal extends Modal {
+    constructor(app, files, onNext) {
+        super(app);
+        this.files = files.slice();
+        this.onNext = onNext;
+    }
+
+    onOpen() {
+        this.titleEl.setText(`Merge ${this.files.length} files`);
+        this.renderList();
+    }
+
+    renderList() {
+        const { contentEl } = this;
+        contentEl.empty();
+        contentEl.createDiv({ cls: 'stylish-modal-hint', text: 'The files are joined in this order. The first one gives its name to the result.' });
+        const list = contentEl.createDiv({ cls: 'stylish-merge-list' });
+        this.files.forEach((file, i) => {
+            const row = list.createDiv({ cls: 'stylish-merge-row' });
+            row.createSpan({ cls: 'stylish-merge-name', text: file.path });
+            const up = row.createEl('button', { cls: 'stylish-btn stylish-btn-secondary stylish-merge-move', text: '↑', title: 'Move up' });
+            const down = row.createEl('button', { cls: 'stylish-btn stylish-btn-secondary stylish-merge-move', text: '↓', title: 'Move down' });
+            up.disabled = i === 0;
+            down.disabled = i === this.files.length - 1;
+            up.addEventListener('click', () => this.swap(i, i - 1));
+            down.addEventListener('click', () => this.swap(i, i + 1));
+        });
+        const btns = contentEl.createDiv({ cls: 'stylish-modal-btn-container' });
+        const next = btns.createEl('button', { cls: 'mod-cta stylish-btn', text: 'Next' });
+        const cancel = btns.createEl('button', { cls: 'stylish-btn stylish-btn-secondary', text: 'Cancel' });
+        next.addEventListener('click', () => {
+            this.close();
+            this.onNext(this.files);
+        });
+        cancel.addEventListener('click', () => this.close());
+    }
+
+    swap(a, b) {
+        [this.files[a], this.files[b]] = [this.files[b], this.files[a]];
+        this.renderList();
+    }
+
+    onClose() {
+        this.contentEl.empty();
+    }
+}
+
+// Merge, step 2: merge into the source files, or make a merged copy and leave the sources alone
+class StylishMergeModeModal extends Modal {
+    constructor(app, first, count, onChoose) {
+        super(app);
+        this.first = first;
+        this.count = count;
+        this.onChoose = onChoose;
+    }
+
+    onOpen() {
+        const { contentEl } = this;
+        contentEl.empty();
+        this.titleEl.setText('How do you want to merge?');
+        const ext = this.first.extension ? `.${this.first.extension}` : '';
+
+        const a = contentEl.createDiv({ cls: 'stylish-merge-option' });
+        a.createDiv({ cls: 'stylish-merge-option-title', text: 'Merge the source files' });
+        a.createDiv({ cls: 'stylish-modal-hint', text: `Everything goes into "${this.first.name}". The other ${this.count - 1} file(s) are removed.` });
+        const into = a.createEl('button', { cls: 'mod-cta stylish-btn', text: 'Merge into the first file' });
+
+        const b = contentEl.createDiv({ cls: 'stylish-merge-option' });
+        b.createDiv({ cls: 'stylish-merge-option-title', text: 'Create a merged copy' });
+        b.createDiv({ cls: 'stylish-modal-hint', text: 'A new file is created next to the first one. The source files stay untouched.' });
+        const nameInput = new TextComponent(b);
+        nameInput.setValue(`${this.first.basename} (merged)${ext}`);
+        nameInput.inputEl.addClass('stylish-modal-input');
+        const errorEl = b.createDiv({ cls: 'stylish-modal-error' });
+        const copy = b.createEl('button', { cls: 'stylish-btn', text: 'Create merged copy' });
+
+        const cancel = contentEl.createDiv({ cls: 'stylish-modal-btn-container' })
+            .createEl('button', { cls: 'stylish-btn stylish-btn-secondary', text: 'Cancel' });
+
+        into.addEventListener('click', () => {
+            this.close();
+            this.onChoose('into', null);
+        });
+        copy.addEventListener('click', () => {
+            const name = nameInput.getValue().trim();
+            const err = validateFullFileName(name);
+            if (err) {
+                errorEl.setText(err);
+                return;
+            }
+            this.close();
+            this.onChoose('copy', name);
+        });
+        cancel.addEventListener('click', () => this.close());
+    }
+
+    onClose() {
+        this.contentEl.empty();
+    }
+}
+
+class StylishConfirmModal extends Modal {
     constructor(app, title, message, confirmText, onConfirm) {
         super(app);
         this.title = title;
@@ -272,10 +422,10 @@ class NexusConfirmModal extends Modal {
         const { contentEl } = this;
         contentEl.empty();
         this.titleEl.setText(this.title);
-        contentEl.createDiv({ cls: 'nexus-modal-hint', text: this.message });
-        const btnContainer = contentEl.createDiv({ cls: 'nexus-modal-btn-container' });
-        const okBtn = btnContainer.createEl('button', { cls: 'mod-cta nexus-btn', text: this.confirmText });
-        const cancelBtn = btnContainer.createEl('button', { cls: 'nexus-btn nexus-btn-secondary', text: 'Cancel' });
+        contentEl.createDiv({ cls: 'stylish-modal-hint', text: this.message });
+        const btnContainer = contentEl.createDiv({ cls: 'stylish-modal-btn-container' });
+        const okBtn = btnContainer.createEl('button', { cls: 'mod-cta stylish-btn', text: this.confirmText });
+        const cancelBtn = btnContainer.createEl('button', { cls: 'stylish-btn stylish-btn-secondary', text: 'Cancel' });
         okBtn.addEventListener('click', () => {
             this.close();
             this.onConfirm();
@@ -289,7 +439,7 @@ class NexusConfirmModal extends Modal {
 }
 
 // Create / edit a folder of the hierarchy: name, label and primary color (or none)
-class NexusNodeModal extends Modal {
+class StylishNodeModal extends Modal {
     constructor(app, opts) {
         super(app);
         this.opts = opts;
@@ -305,26 +455,26 @@ class NexusNodeModal extends Modal {
         contentEl.empty();
         this.titleEl.setText(this.opts.title);
 
-        contentEl.createDiv({ cls: 'nexus-modal-label', text: 'Folder name' });
-        const nameInput = contentEl.createEl('input', { type: 'text', cls: 'nexus-modal-input' });
+        contentEl.createDiv({ cls: 'stylish-modal-label', text: 'Folder name' });
+        const nameInput = contentEl.createEl('input', { type: 'text', cls: 'stylish-modal-input' });
         nameInput.value = this.data.name;
         nameInput.placeholder = 'For example: Projects';
         if (this.opts.lockName) nameInput.disabled = true;
 
-        contentEl.createDiv({ cls: 'nexus-modal-label', text: 'Label (optional, shown under the name in cards)' });
-        const labelInput = contentEl.createEl('input', { type: 'text', cls: 'nexus-modal-input' });
+        contentEl.createDiv({ cls: 'stylish-modal-label', text: 'Label (optional, shown under the name in cards)' });
+        const labelInput = contentEl.createEl('input', { type: 'text', cls: 'stylish-modal-input' });
         labelInput.value = this.data.label;
         labelInput.placeholder = 'For example: Ideas in progress';
 
-        contentEl.createDiv({ cls: 'nexus-modal-label', text: 'Primary color' });
-        const swatchRow = contentEl.createDiv({ cls: 'nexus-swatch-row' });
-        const colorInput = swatchRow.createEl('input', { type: 'color', cls: 'nexus-color-input' });
+        contentEl.createDiv({ cls: 'stylish-modal-label', text: 'Primary color' });
+        const swatchRow = contentEl.createDiv({ cls: 'stylish-swatch-row' });
+        const colorInput = swatchRow.createEl('input', { type: 'color', cls: 'stylish-color-input' });
         colorInput.value = this.data.color || DEFAULT_COLOR;
         const swatches = [];
 
-        const preview = contentEl.createDiv({ cls: 'nexus-modal-preview' });
-        const previewPill = preview.createDiv({ cls: 'nexus-preview-pill' });
-        const previewTag = preview.createDiv({ cls: 'nexus-preview-tag' });
+        const preview = contentEl.createDiv({ cls: 'stylish-modal-preview' });
+        const previewPill = preview.createDiv({ cls: 'stylish-preview-pill' });
+        const previewTag = preview.createDiv({ cls: 'stylish-preview-tag' });
 
         const refreshPreview = () => {
             applyVars(preview, colorVars(this.data.color));
@@ -334,7 +484,7 @@ class NexusNodeModal extends Modal {
             swatches.forEach(s => s.el.toggleClass('is-selected', s.color === this.data.color));
         };
 
-        const noneEl = swatchRow.createDiv({ cls: 'nexus-swatch nexus-swatch-none', title: 'No color' });
+        const noneEl = swatchRow.createDiv({ cls: 'stylish-swatch stylish-swatch-none', title: 'No color' });
         noneEl.addEventListener('click', () => {
             this.data.color = null;
             refreshPreview();
@@ -342,7 +492,7 @@ class NexusNodeModal extends Modal {
         swatches.push({ el: noneEl, color: null });
 
         COLOR_PRESETS.forEach(color => {
-            const el = swatchRow.createDiv({ cls: 'nexus-swatch', title: color });
+            const el = swatchRow.createDiv({ cls: 'stylish-swatch', title: color });
             el.setCssProps({ '--swatch': color });
             el.addEventListener('click', () => {
                 this.data.color = color;
@@ -359,11 +509,11 @@ class NexusNodeModal extends Modal {
         nameInput.addEventListener('input', refreshPreview);
         refreshPreview();
 
-        const errorEl = contentEl.createDiv({ cls: 'nexus-modal-error' });
+        const errorEl = contentEl.createDiv({ cls: 'stylish-modal-error' });
 
-        const btnContainer = contentEl.createDiv({ cls: 'nexus-modal-btn-container' });
-        const submitBtn = btnContainer.createEl('button', { cls: 'mod-cta nexus-btn', text: this.opts.submitText || 'Save' });
-        const cancelBtn = btnContainer.createEl('button', { cls: 'nexus-btn nexus-btn-secondary', text: 'Cancel' });
+        const btnContainer = contentEl.createDiv({ cls: 'stylish-modal-btn-container' });
+        const submitBtn = btnContainer.createEl('button', { cls: 'mod-cta stylish-btn', text: this.opts.submitText || 'Save' });
+        const cancelBtn = btnContainer.createEl('button', { cls: 'stylish-btn stylish-btn-secondary', text: 'Cancel' });
 
         const submit = () => {
             const name = nameInput.value.trim();
@@ -396,7 +546,7 @@ class NexusNodeModal extends Modal {
 
 // List of folder-tree templates (JSON). "manage" mode: apply / export / delete, save the current
 // tree, import. "insert" mode: pick a template to graft into a folder.
-class NexusTemplatesModal extends Modal {
+class StylishTemplatesModal extends Modal {
     constructor(app, plugin, opts) {
         super(app);
         this.plugin = plugin;
@@ -405,7 +555,7 @@ class NexusTemplatesModal extends Modal {
     }
 
     async onOpen() {
-        this.modalEl.addClass('nexus-templates-modal');
+        this.modalEl.addClass('stylish-templates-modal');
         await this.renderList();
     }
 
@@ -415,27 +565,27 @@ class NexusTemplatesModal extends Modal {
         const insert = this.mode === 'insert';
         this.titleEl.setText(insert ? 'Insert a folder template' : 'Folder templates');
         contentEl.createDiv({
-            cls: 'nexus-modal-hint',
+            cls: 'stylish-modal-hint',
             text: insert
                 ? 'The template folders are added inside the selected folder (folders that already exist with the same name are merged).'
                 : 'A template only stores folders, names and colors, never files. Templates are JSON files in the plugin\'s "templates" folder: copy that folder to another vault, or use export and import, to reuse them.'
         });
 
-        const list = contentEl.createDiv({ cls: 'nexus-tpl-list' });
+        const list = contentEl.createDiv({ cls: 'stylish-tpl-list' });
         const templates = await this.plugin.listTemplates();
 
         templates.forEach(t => {
-            const row = list.createDiv({ cls: 'nexus-tpl-row' });
-            const info = row.createDiv({ cls: 'nexus-tpl-info' });
-            info.createDiv({ cls: 'nexus-tpl-name', text: t.name });
+            const row = list.createDiv({ cls: 'stylish-tpl-row' });
+            const info = row.createDiv({ cls: 'stylish-tpl-info' });
+            info.createDiv({ cls: 'stylish-tpl-name', text: t.name });
             info.createDiv({
-                cls: 'nexus-tpl-meta',
+                cls: 'stylish-tpl-meta',
                 text: `${plural(flatten(t.tree).length, 'folder', 'folders')} · root "${t.tree.name}"${t.builtin ? ' · built-in' : ''}`
             });
-            const actions = row.createDiv({ cls: 'nexus-tpl-actions' });
+            const actions = row.createDiv({ cls: 'stylish-tpl-actions' });
 
             if (insert) {
-                const btn = actions.createEl('button', { cls: 'mod-cta nexus-btn', text: 'Insert' });
+                const btn = actions.createEl('button', { cls: 'mod-cta stylish-btn', text: 'Insert' });
                 btn.addEventListener('click', () => {
                     this.close();
                     this.onPick(t);
@@ -443,10 +593,10 @@ class NexusTemplatesModal extends Modal {
                 return;
             }
 
-            const applyBtn = actions.createEl('button', { cls: 'mod-cta nexus-btn', text: 'Apply' });
+            const applyBtn = actions.createEl('button', { cls: 'mod-cta stylish-btn', text: 'Apply' });
             applyBtn.addEventListener('click', () => {
                 this.close();
-                new NexusConfirmModal(
+                new StylishConfirmModal(
                     this.app,
                     `Apply "${t.name}"?`,
                     `The current hierarchy is replaced. Files in folders that no longer exist are moved to the folder with the same name if there is one, otherwise to "${TEMP_FOLDER}". Old folders left empty are deleted.`,
@@ -455,11 +605,11 @@ class NexusTemplatesModal extends Modal {
                 ).open();
             });
 
-            const exportBtn = actions.createEl('button', { cls: 'nexus-btn nexus-btn-secondary', text: 'Export', title: 'Download the JSON file' });
+            const exportBtn = actions.createEl('button', { cls: 'stylish-btn stylish-btn-secondary', text: 'Export', title: 'Download the JSON file' });
             exportBtn.addEventListener('click', () => this.plugin.exportTemplate(t));
 
             if (!t.builtin) {
-                const delBtn = actions.createEl('button', { cls: 'nexus-btn nexus-btn-secondary', text: '🗑', title: 'Delete template' });
+                const delBtn = actions.createEl('button', { cls: 'stylish-btn stylish-btn-secondary', text: '🗑', title: 'Delete template' });
                 delBtn.addEventListener('click', async () => {
                     await this.plugin.deleteTemplate(t.file);
                     new Notice(`Template "${t.name}" deleted.`);
@@ -469,10 +619,10 @@ class NexusTemplatesModal extends Modal {
         });
 
         if (!insert) {
-            const footer = contentEl.createDiv({ cls: 'nexus-modal-btn-container' });
-            const saveBtn = footer.createEl('button', { cls: 'nexus-btn', text: '💾 Save current hierarchy' });
+            const footer = contentEl.createDiv({ cls: 'stylish-modal-btn-container' });
+            const saveBtn = footer.createEl('button', { cls: 'stylish-btn', text: '💾 Save current hierarchy' });
             saveBtn.addEventListener('click', () => {
-                new NexusInputModal(
+                new StylishInputModal(
                     this.app,
                     'Save hierarchy as template',
                     this.plugin.tree.name,
@@ -484,7 +634,7 @@ class NexusTemplatesModal extends Modal {
                     'Save'
                 ).open();
             });
-            const importBtn = footer.createEl('button', { cls: 'nexus-btn nexus-btn-secondary', text: '📥 Import JSON' });
+            const importBtn = footer.createEl('button', { cls: 'stylish-btn stylish-btn-secondary', text: '📥 Import JSON' });
             importBtn.addEventListener('click', () => {
                 this.plugin.importTemplateFile(async () => { await this.renderList(); });
             });
@@ -500,25 +650,29 @@ class NexusTemplatesModal extends Modal {
 /* View                                                                */
 /* ------------------------------------------------------------------ */
 
-class NexusView extends ItemView {
+class StylishView extends ItemView {
     constructor(leaf, plugin) {
         super(leaf);
         this.plugin = plugin;
         this.selected = null;   // { path, kind: 'folder' | 'file' }
         this.query = '';
-        this.dragged = null;    // { kind: 'folder' | 'file', path }
+        this.dragged = null;    // { kind: 'folder' | 'file', path, paths? }
+        this.multi = new Set(); // selected file paths (the current file is always in it)
+        this.anchor = null;     // last file clicked, start of a Shift range
+        this.selectMode = false; // plain clicks add or remove files instead of opening them
+        this.showAllFiles = new Set();   // folders whose whole file list is shown
     }
 
     getViewType() {
-        return VIEW_TYPE_NEXUS;
+        return VIEW_TYPE_STYLISH;
     }
 
     getDisplayText() {
-        return 'Nexus Hierarchy Navigator';
+        return 'Stylish Folders';
     }
 
     getIcon() {
-        return 'layout-grid';
+        return 'folder-pen';
     }
 
     async onOpen() {
@@ -541,23 +695,23 @@ class NexusView extends ItemView {
     render() {
         // Draw inside contentEl: emptying containerEl would also delete the tab header.
         const container = this.contentEl;
-        container.addClass('nexus-view-content');
-        const prev = container.querySelector('.nexus-container');
+        container.addClass('stylish-view-content');
+        const prev = container.querySelector('.stylish-container');
         const scroll = prev ? prev.scrollTop : 0;
         const hadFocus = !!this.searchInput && activeDocument.activeElement === this.searchInput;
         container.empty();
 
         this.plugin.markKnown();
 
-        const mainWrapper = container.createDiv({ cls: 'nexus-container' });
+        const mainWrapper = container.createDiv({ cls: 'stylish-container' });
 
-        const header = mainWrapper.createDiv({ cls: 'nexus-header' });
-        header.createEl('h3', { text: '🧠 Nexus hierarchy', cls: 'nexus-title' });
+        const header = mainWrapper.createDiv({ cls: 'stylish-header' });
+        header.createEl('h3', { text: '🎨 Stylish Folders', cls: 'stylish-title' });
 
-        const actions = header.createDiv({ cls: 'nexus-actions' });
+        const actions = header.createDiv({ cls: 'stylish-actions' });
 
         const initBtn = actions.createEl('button', {
-            cls: 'nexus-btn nexus-btn-secondary',
+            cls: 'stylish-btn stylish-btn-secondary',
             text: '📁',
             title: 'Create the missing folders of the hierarchy'
         });
@@ -568,28 +722,28 @@ class NexusView extends ItemView {
         });
 
         const treesBtn = actions.createEl('button', {
-            cls: 'nexus-btn nexus-btn-secondary',
+            cls: 'stylish-btn stylish-btn-secondary',
             text: '🌳',
             title: 'Folder templates (save, apply, import, export)'
         });
-        treesBtn.addEventListener('click', () => new NexusTemplatesModal(this.app, this.plugin, { mode: 'manage' }).open());
+        treesBtn.addEventListener('click', () => new StylishTemplatesModal(this.app, this.plugin, { mode: 'manage' }).open());
 
         const collapseBtn = actions.createEl('button', {
-            cls: 'nexus-btn nexus-btn-secondary',
+            cls: 'stylish-btn stylish-btn-secondary',
             text: '⏫',
             title: 'Collapse all folders'
         });
         collapseBtn.addEventListener('click', () => this.plugin.setAllCollapsed(true));
 
         const expandBtn = actions.createEl('button', {
-            cls: 'nexus-btn nexus-btn-secondary',
+            cls: 'stylish-btn stylish-btn-secondary',
             text: '⏬',
             title: 'Expand all folders'
         });
         expandBtn.addEventListener('click', () => this.plugin.setAllCollapsed(false));
 
         const refreshBtn = actions.createEl('button', {
-            cls: 'nexus-btn',
+            cls: 'stylish-btn',
             text: '🔄',
             title: 'Refresh view and sync folders with the vault'
         });
@@ -599,10 +753,10 @@ class NexusView extends ItemView {
             this.render();
         });
 
-        this.pathEl = mainWrapper.createDiv({ cls: 'nexus-pathbar' });
+        this.pathEl = mainWrapper.createDiv({ cls: 'stylish-pathbar' });
         this.renderPathBar();
         this.renderSearchBar(mainWrapper);
-        this.bodyEl = mainWrapper.createDiv({ cls: 'nexus-body' });
+        this.bodyEl = mainWrapper.createDiv({ cls: 'stylish-body' });
         this.renderBody();
 
         mainWrapper.scrollTop = scroll;
@@ -621,7 +775,7 @@ class NexusView extends ItemView {
             this.renderSearchResults(this.bodyEl);
             return;
         }
-        const treeRoot = this.bodyEl.createDiv({ cls: 'nexus-tree-root' });
+        const treeRoot = this.bodyEl.createDiv({ cls: 'stylish-tree-root' });
         const root = this.plugin.tree;
         this.renderNode(treeRoot, root, root.virtual ? '' : root.name, 0, null);
         this.renderTempFolder(treeRoot);
@@ -632,11 +786,75 @@ class NexusView extends ItemView {
     // The selected folder or file is the "current location" shown in the path bar
     select(path, kind) {
         this.selected = { path, kind };
+        this.multi = kind === 'file' ? new Set([path]) : new Set();
+        this.anchor = kind === 'file' ? path : null;
+        this.markSelection();
         this.renderPathBar();
+    }
+
+    markSelection() {
         for (const el of this.contentEl.querySelectorAll('[data-path]')) {
-            const isFolder = el.classList.contains('nexus-node');
-            el.toggleClass('is-selected', el.dataset.path === path && isFolder === (kind === 'folder'));
+            const isFolder = el.classList.contains('stylish-node');
+            const on = isFolder
+                ? !!this.selected && this.selected.kind === 'folder' && this.selected.path === el.dataset.path
+                : this.multi.has(el.dataset.path);
+            el.toggleClass('is-selected', on);
         }
+    }
+
+    // Click on a file name: plain = open, Ctrl/Cmd = add or remove, Shift = range; in select mode every click adds or removes
+    onFileClick(e, file) {
+        const item = e.currentTarget && e.currentTarget.closest ? e.currentTarget.closest('.stylish-file-item') : null;
+        if (e.shiftKey && this.anchor && item) {
+            const siblings = [...item.parentElement.querySelectorAll(':scope > .stylish-file-item[data-path], :scope > .stylish-file-list > .stylish-file-item[data-path]')]
+                .map(el => el.dataset.path);
+            const a = siblings.indexOf(this.anchor);
+            const b = siblings.indexOf(file.path);
+            if (a >= 0 && b >= 0) {
+                const [lo, hi] = a < b ? [a, b] : [b, a];
+                this.multi = new Set(siblings.slice(lo, hi + 1));
+                this.selected = { path: file.path, kind: 'file' };
+                this.markSelection();
+                this.renderPathBar();
+                return;
+            }
+        }
+        if (e.ctrlKey || e.metaKey || this.selectMode) {
+            if (this.multi.has(file.path)) {
+                this.multi.delete(file.path);
+            } else {
+                this.multi.add(file.path);
+                this.anchor = file.path;
+            }
+            this.selected = this.multi.size ? { path: file.path, kind: 'file' } : null;
+            this.markSelection();
+            this.renderPathBar();
+            return;
+        }
+        this.select(file.path, 'file');
+        this.openFileInWorkspace(file);
+    }
+
+    clearSelection() {
+        this.multi = new Set();
+        this.anchor = null;
+        if (this.selected && this.selected.kind === 'file') this.selected = null;
+        this.markSelection();
+        this.renderPathBar();
+    }
+
+    // Selected files in the order they appear on screen
+    selectedFiles() {
+        const order = [...this.contentEl.querySelectorAll('.stylish-file-item[data-path]')].map(el => el.dataset.path);
+        const seen = new Set();
+        const paths = [];
+        for (const p of [...order, ...this.multi]) {
+            if (this.multi.has(p) && !seen.has(p)) {
+                seen.add(p);
+                paths.push(p);
+            }
+        }
+        return this.plugin.filesFromPaths(paths);
     }
 
     renderPathBar() {
@@ -647,8 +865,8 @@ class NexusView extends ItemView {
         const path = this.selected ? this.selected.path : (tree.virtual ? '' : tree.name);
         const isFile = !!this.selected && this.selected.kind === 'file';
 
-        const crumbs = el.createDiv({ cls: 'nexus-path-crumbs', title: path || '/' });
-        const home = crumbs.createSpan({ cls: 'nexus-crumb', text: this.app.vault.getName(), title: 'Vault root' });
+        const crumbs = el.createDiv({ cls: 'stylish-path-crumbs', title: path || '/' });
+        const home = crumbs.createSpan({ cls: 'stylish-crumb', text: this.app.vault.getName(), title: 'Vault root' });
         home.addEventListener('click', () => this.select('', 'folder'));
         let acc = '';
         const parts = path.split('/').filter(Boolean);
@@ -656,12 +874,26 @@ class NexusView extends ItemView {
             acc = joinPath(acc, part);
             const target = acc;
             const last = i === parts.length - 1;
-            crumbs.createSpan({ cls: 'nexus-crumb-sep', text: '/' });
-            const crumb = crumbs.createSpan({ cls: `nexus-crumb${last && isFile ? ' is-file' : ''}`, text: part });
+            crumbs.createSpan({ cls: 'stylish-crumb-sep', text: '/' });
+            const crumb = crumbs.createSpan({ cls: `stylish-crumb${last && isFile ? ' is-file' : ''}`, text: part });
             if (!(last && isFile)) crumb.addEventListener('click', () => this.select(target, 'folder'));
         });
 
-        const btn = el.createEl('button', { cls: 'nexus-btn nexus-btn-secondary nexus-copy-btn', text: '📋', title: 'Copy path to clipboard' });
+        if (this.multi.size > 1) {
+            el.createSpan({ cls: 'stylish-select-count', text: `${this.multi.size} selected` });
+            const clear = el.createEl('button', { cls: 'stylish-btn stylish-btn-secondary stylish-select-clear', text: '✕', title: 'Clear the selection' });
+            clear.addEventListener('click', () => this.clearSelection());
+        }
+        const modeBtn = el.createEl('button', {
+            cls: `stylish-btn stylish-btn-secondary stylish-select-mode${this.selectMode ? ' is-active' : ''}`,
+            text: '☑',
+            title: 'Select multiple files: every click adds or removes a file'
+        });
+        modeBtn.addEventListener('click', () => {
+            this.selectMode = !this.selectMode;
+            this.renderPathBar();
+        });
+        const btn = el.createEl('button', { cls: 'stylish-btn stylish-btn-secondary stylish-copy-btn', text: '📋', title: 'Copy path to clipboard' });
         btn.addEventListener('click', () => this.copyPath(path));
     }
 
@@ -676,12 +908,12 @@ class NexusView extends ItemView {
     }
 
     renderSearchBar(parent) {
-        const bar = parent.createDiv({ cls: 'nexus-searchbar' });
-        const input = bar.createEl('input', { type: 'search', cls: 'nexus-search-input' });
+        const bar = parent.createDiv({ cls: 'stylish-searchbar' });
+        const input = bar.createEl('input', { type: 'search', cls: 'stylish-search-input' });
         input.placeholder = 'Search files by name…';
         input.value = this.query;
         this.searchInput = input;
-        const clear = bar.createEl('button', { cls: 'nexus-btn nexus-btn-secondary nexus-search-clear', text: '✕', title: 'Clear search' });
+        const clear = bar.createEl('button', { cls: 'stylish-btn stylish-btn-secondary stylish-search-clear', text: '✕', title: 'Clear search' });
 
         const apply = (value) => {
             this.query = value;
@@ -715,29 +947,27 @@ class NexusView extends ItemView {
         all.sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path));
         const shown = all.slice(0, MAX_SEARCH_RESULTS);
 
-        const box = parentEl.createDiv({ cls: 'nexus-search-results' });
+        const box = parentEl.createDiv({ cls: 'stylish-search-results' });
         if (shown.length === 0) {
-            box.createDiv({ cls: 'nexus-empty-text', text: 'No files match your search.' });
+            box.createDiv({ cls: 'stylish-empty-text', text: 'No files match your search.' });
             return;
         }
         box.createDiv({
-            cls: 'nexus-modal-hint',
+            cls: 'stylish-modal-hint',
             text: all.length > shown.length
                 ? `Showing the first ${shown.length} of ${all.length} files.`
                 : plural(all.length, 'file', 'files')
         });
         shown.forEach(file => {
-            const item = box.createDiv({ cls: 'nexus-file-item nexus-result-item' });
+            const item = box.createDiv({ cls: 'stylish-file-item stylish-result-item' });
             item.dataset.path = file.path;
-            if (this.selected && this.selected.kind === 'file' && this.selected.path === file.path) item.addClass('is-selected');
-            const nameSpan = item.createSpan({ cls: 'nexus-file-name' });
-            nameSpan.createSpan({ cls: 'nexus-file-icon', text: this.fileIcon(file) });
+            if (this.multi.has(file.path)) item.addClass('is-selected');
+            const nameSpan = item.createSpan({ cls: 'stylish-file-name' });
+            nameSpan.createSpan({ cls: 'stylish-file-icon', text: this.fileIcon(file) });
             nameSpan.createSpan({ text: file.basename });
-            item.createSpan({ cls: 'nexus-result-path', text: parentOf(file.path) || '/' });
-            nameSpan.addEventListener('click', () => {
-                this.select(file.path, 'file');
-                this.openFileInWorkspace(file);
-            });
+            item.createSpan({ cls: 'stylish-result-path', text: parentOf(file.path) || '/' });
+            nameSpan.addEventListener('click', (e) => this.onFileClick(e, file));
+            this.bindFileMenu(item, file);
         });
     }
 
@@ -748,13 +978,118 @@ class NexusView extends ItemView {
         return '📄';
     }
 
+    /* ---------------- Right-click menu for files ---------------- */
+
+    bindFileMenu(item, file) {
+        item.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            // Right-click on a file outside the selection selects only that file
+            if (!this.multi.has(file.path)) {
+                this.multi = new Set([file.path]);
+                this.anchor = file.path;
+                this.selected = { path: file.path, kind: 'file' };
+                this.markSelection();
+                this.renderPathBar();
+            }
+            this.openFileMenu(e, file);
+        });
+    }
+
+    openFileMenu(evt, file) {
+        const files = this.selectedFiles();
+        if (files.length === 0) files.push(file);
+        const n = files.length;
+        const single = n === 1;
+        const dest = parentOf(file.path);
+        const menu = new Menu();
+
+        if (single) menu.addItem(i => i.setTitle('Open').setIcon('file-text').onClick(() => this.openFileInWorkspace(file)));
+        menu.addItem(i => i.setTitle(n > 1 ? `Cut ${n} files` : 'Cut').setIcon('scissors').onClick(() => this.plugin.setClipboard('cut', files)));
+        menu.addItem(i => i.setTitle(n > 1 ? `Copy ${n} files` : 'Copy').setIcon('copy').onClick(() => this.plugin.setClipboard('copy', files)));
+        if (this.plugin.clipboard) {
+            menu.addItem(i => i.setTitle(`Paste in ${dest || '/'}`).setIcon('clipboard-paste').onClick(() => this.pasteAndRefresh(dest)));
+        }
+        menu.addSeparator();
+        menu.addItem(i => i.setTitle('Move to…').setIcon('folder-input').onClick(() => this.moveToDialog(files)));
+        if (single) menu.addItem(i => i.setTitle('Rename…').setIcon('pencil').onClick(() => this.renameFileDialog(file)));
+        if (n > 1) menu.addItem(i => i.setTitle(`Merge ${n} files…`).setIcon('merge').onClick(() => this.mergeDialog(files)));
+        if (single) menu.addItem(i => i.setTitle('Copy path').setIcon('link').onClick(() => this.copyPath(file.path)));
+        menu.addSeparator();
+        menu.addItem(i => i.setTitle(n > 1 ? `Move ${n} files to trash` : 'Move to trash').setIcon('trash').onClick(async () => {
+            await this.plugin.deleteFiles(files, false);
+            this.afterFileChange();
+        }));
+        menu.addItem(i => i.setTitle(n > 1 ? `Delete ${n} files permanently…` : 'Delete permanently…').setIcon('trash-2').onClick(() => {
+            new StylishConfirmModal(
+                this.app,
+                n > 1 ? `Delete ${n} files permanently?` : `Delete "${file.name}" permanently?`,
+                'This cannot be undone: the files do not go to the trash.',
+                'Delete permanently',
+                async () => {
+                    await this.plugin.deleteFiles(files, true);
+                    this.afterFileChange();
+                }
+            ).open();
+        }));
+        menu.showAtMouseEvent(evt);
+    }
+
+    afterFileChange() {
+        this.multi = new Set();
+        this.anchor = null;
+        this.selected = null;
+        this.requestRender();
+    }
+
+    async pasteAndRefresh(dest) {
+        await this.plugin.pasteInto(dest);
+        this.afterFileChange();
+    }
+
+    moveToDialog(files) {
+        new StylishFolderPickerModal(this.app, async (dest) => {
+            await this.plugin.moveFilesTo(files, dest);
+            this.afterFileChange();
+        }).open();
+    }
+
+    renameFileDialog(file) {
+        new StylishInputModal(
+            this.app,
+            'Rename file',
+            file.name,
+            'File name with extension…',
+            async (name) => {
+                if (await this.plugin.renameFileFull(file, name)) this.afterFileChange();
+            },
+            'Rename',
+            validateFullFileName
+        ).open();
+    }
+
+    mergeDialog(files) {
+        const problem = this.plugin.mergeProblem(files);
+        if (problem) {
+            new Notice(problem);
+            return;
+        }
+        new StylishMergeOrderModal(this.app, files, (ordered) => {
+            new StylishMergeModeModal(this.app, ordered[0], ordered.length, async (mode, name) => {
+                await this.plugin.mergeFiles(ordered, mode, name);
+                this.afterFileChange();
+            }).open();
+        }).open();
+    }
+
     /* ---------------- Drag and drop ---------------- */
 
     bindDragSource(el, kind, path) {
         el.draggable = true;
         el.addEventListener('dragstart', (e) => {
             e.stopPropagation();
-            this.dragged = { kind, path };
+            const group = kind === 'file' && this.multi.size > 1 && this.multi.has(path) ? [...this.multi] : [path];
+            this.dragged = kind === 'file' ? { kind, path, paths: group } : { kind, path };
             if (e.dataTransfer) {
                 e.dataTransfer.effectAllowed = 'move';
                 e.dataTransfer.setData('text/plain', path);
@@ -799,7 +1134,7 @@ class NexusView extends ItemView {
     canDrop(dest, allowFolders) {
         const d = this.dragged;
         if (!d) return false;
-        if (d.kind === 'file') return parentOf(d.path) !== dest;
+        if (d.kind === 'file') return (d.paths || [d.path]).some(p => parentOf(p) !== dest);
         if (!allowFolders) return false;
         return dest !== d.path && !dest.startsWith(d.path + '/') && parentOf(d.path) !== dest;
     }
@@ -812,15 +1147,9 @@ class NexusView extends ItemView {
         if (this.selected && (this.selected.path === d.path || this.selected.path.startsWith(d.path + '/'))) this.selected = null;
 
         if (d.kind === 'file') {
-            const file = this.app.vault.getAbstractFileByPath(d.path);
-            if (!(file instanceof TFile)) return;
-            try {
-                await this.plugin.ensureFolderPathExists(dest);
-                await this.plugin.moveFileTo(file, dest);
-                new Notice(`Moved ${file.name} to ${dest || '/'}.`);
-            } catch (err) {
-                new Notice(`Could not move the file: ${err.message}`);
-            }
+            const files = this.plugin.filesFromPaths(d.paths || [d.path]);
+            await this.plugin.moveFilesTo(files, dest);
+            this.multi = new Set();
         } else if (await this.plugin.moveFolder(d.path, dest)) {
             new Notice(`Moved "${d.path.split('/').pop()}" to ${dest || '/'}.`);
         }
@@ -830,12 +1159,12 @@ class NexusView extends ItemView {
     // Recursive rendering: every folder of the hierarchy is a collapsible node
     renderNode(parentEl, node, path, depth, parentNode) {
         const entry = { node, path, parent: parentNode, depth };
-        const collapsed = this.plugin.isCollapsed(path);
+        const collapsed = this.plugin.isCollapsed(path) || !!node.lazy;   // unloaded folders open on click
         const hasChildren = node.children.length > 0;
         const level = Math.min(depth, 2);
 
         const wrap = parentEl.createDiv({
-            cls: `nexus-node depth-${level}${collapsed ? ' is-collapsed' : ''}${node.color ? '' : ' is-colorless'}`
+            cls: `stylish-node depth-${level}${collapsed ? ' is-collapsed' : ''}${node.color ? '' : ' is-colorless'}`
         });
         applyVars(wrap, colorVars(node.color));
         wrap.dataset.path = path;
@@ -844,24 +1173,24 @@ class NexusView extends ItemView {
 
         const files = this.getFilesInFolder(path);
 
-        const header = wrap.createDiv({ cls: 'nexus-node-header' });
-        header.createSpan({ cls: 'nexus-node-title', text: node.virtual ? this.app.vault.getName() : node.name });
+        const header = wrap.createDiv({ cls: 'stylish-node-header' });
+        header.createSpan({ cls: 'stylish-node-title', text: node.virtual ? this.app.vault.getName() : node.name });
         if (!node.color) {
-            const hint = header.createSpan({ cls: 'nexus-add-color-hint', text: 'Add color to folder', title: 'Choose a color for this folder' });
+            const hint = header.createSpan({ cls: 'stylish-add-color-hint', text: 'Add color to folder', title: 'Choose a color for this folder' });
             hint.addEventListener('click', (e) => {
                 e.stopPropagation();
                 this.editNodeDialog(entry);
             });
         }
         if (collapsed && level >= 2 && node.label) {
-            header.createSpan({ cls: 'nexus-header-label', text: node.label });
+            header.createSpan({ cls: 'stylish-header-label', text: node.label });
         }
-        header.createSpan({ cls: 'nexus-spacer' });
+        header.createSpan({ cls: 'stylish-spacer' });
         if (level >= 2) {
-            header.createSpan({ cls: 'nexus-file-badge', text: plural(files.length, 'item', 'items') });
+            header.createSpan({ cls: 'stylish-file-badge', text: plural(files.length, 'item', 'items') });
         }
-        const menuBtn = header.createSpan({ cls: 'nexus-node-menu-btn', text: '⋯', title: 'Folder options' });
-        header.createSpan({ cls: 'nexus-collapse-icon', text: collapsed ? '▶' : '▼' });
+        const menuBtn = header.createSpan({ cls: 'stylish-node-menu-btn', text: '⋯', title: 'Folder options' });
+        header.createSpan({ cls: 'stylish-collapse-icon', text: collapsed ? '▶' : '▼' });
 
         header.addEventListener('click', () => {
             this.select(path, 'folder');
@@ -880,19 +1209,19 @@ class NexusView extends ItemView {
         if (collapsed) return;
 
         if (node.label && level >= 2) {
-            wrap.createDiv({ cls: 'nexus-card-title', text: node.label });
+            wrap.createDiv({ cls: 'stylish-card-title', text: node.label });
         }
 
         // Folders with subfolders only show their own files if there are any
         if (!hasChildren) {
-            this.renderFileList(wrap, files, true);
+            this.renderFileList(wrap, files, true, path);
             this.renderToolbar(wrap, path);
         } else if (files.length > 0) {
-            this.renderFileList(wrap, files, false);
+            this.renderFileList(wrap, files, false, path);
         }
 
         if (hasChildren) {
-            const childrenEl = wrap.createDiv({ cls: depth === 0 ? 'nexus-branches' : 'nexus-levels' });
+            const childrenEl = wrap.createDiv({ cls: depth === 0 ? 'stylish-branches' : 'stylish-levels' });
             node.children.forEach(child => {
                 this.renderNode(childrenEl, child, joinPath(path, child.name), depth + 1, node);
             });
@@ -902,32 +1231,36 @@ class NexusView extends ItemView {
     renderTempFolder(parentEl) {
         const files = this.getFilesInFolder(TEMP_FOLDER);
         if (files.length === 0) return;
-        const wrap = parentEl.createDiv({ cls: 'nexus-temp' });
+        const wrap = parentEl.createDiv({ cls: 'stylish-temp' });
         this.bindDropTarget(wrap, TEMP_FOLDER, false);
-        const header = wrap.createDiv({ cls: 'nexus-temp-header' });
-        header.createSpan({ cls: 'nexus-node-title', text: TEMP_FOLDER });
-        header.createSpan({ cls: 'nexus-file-badge', text: plural(files.length, 'item', 'items') });
+        const header = wrap.createDiv({ cls: 'stylish-temp-header' });
+        header.createSpan({ cls: 'stylish-node-title', text: TEMP_FOLDER });
+        header.createSpan({ cls: 'stylish-file-badge', text: plural(files.length, 'item', 'items') });
         wrap.createDiv({
-            cls: 'nexus-empty-text',
+            cls: 'stylish-empty-text',
             text: 'Files left without a folder after a hierarchy change: move them where they belong.'
         });
-        this.renderFileList(wrap, files, false);
+        this.renderFileList(wrap, files, false, TEMP_FOLDER);
     }
 
-    renderFileList(parentEl, files, showEmpty) {
+    renderFileList(parentEl, files, showEmpty, key) {
         if (files.length === 0) {
             if (showEmpty) {
-                parentEl.createDiv({ cls: 'nexus-empty-text', text: 'No files yet.' });
+                parentEl.createDiv({ cls: 'stylish-empty-text', text: 'No files yet.' });
             }
             return;
         }
 
-        const fileList = parentEl.createDiv({ cls: 'nexus-file-list' });
-        files.forEach(file => {
-            const item = fileList.createDiv({ cls: 'nexus-file-item' });
+        const fileList = parentEl.createDiv({ cls: 'stylish-file-list' });
+        // Very large folders: list the first files only, the rest on request
+        const all = this.showAllFiles.has(key);
+        const visible = all ? files : files.slice(0, MAX_FILES_SHOWN);
+        visible.forEach(file => {
+            const item = fileList.createDiv({ cls: 'stylish-file-item' });
             item.dataset.path = file.path;
-            if (this.selected && this.selected.kind === 'file' && this.selected.path === file.path) item.addClass('is-selected');
+            if (this.multi.has(file.path)) item.addClass('is-selected');
             this.bindDragSource(item, 'file', file.path);
+            this.bindFileMenu(item, file);
 
             const isExcalidraw = file.name.endsWith('.excalidraw.md') || file.extension === 'excalidraw';
             const isCanvas = file.extension === 'canvas';
@@ -938,22 +1271,19 @@ class NexusView extends ItemView {
             else if (isCanvas) icon = '🎨';
             else if (isCode) icon = '💻';
 
-            const nameSpan = item.createSpan({ cls: 'nexus-file-name' });
-            nameSpan.createSpan({ cls: 'nexus-file-icon', text: icon });
+            const nameSpan = item.createSpan({ cls: 'stylish-file-name' });
+            nameSpan.createSpan({ cls: 'stylish-file-icon', text: icon });
             nameSpan.createSpan({ text: file.basename });
 
-            nameSpan.addEventListener('click', () => {
-                this.select(file.path, 'file');
-                this.openFileInWorkspace(file);
-            });
+            nameSpan.addEventListener('click', (e) => this.onFileClick(e, file));
 
             // Optional shortcuts for code files (they need the community plugins named below)
             if (isCode) {
-                const codeActions = item.createDiv({ cls: 'nexus-file-actions' });
+                const codeActions = item.createDiv({ cls: 'stylish-file-actions' });
 
                 // VSCode Editor plugin (id "vscode-editor"): it opens the extensions configured in its own
                 // settings in its editor view, so opening the file normally is all that is needed.
-                const vsCodeBtn = codeActions.createSpan({ cls: 'nexus-action-icon', text: '📝', title: 'Open with the VSCode Editor plugin' });
+                const vsCodeBtn = codeActions.createSpan({ cls: 'stylish-action-icon', text: '📝', title: 'Open with the VSCode Editor plugin' });
                 vsCodeBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
                     if (!this.isPluginActive('vscode-editor')) {
@@ -964,7 +1294,7 @@ class NexusView extends ItemView {
 
                 // Terminal plugin (id "terminal"): its commands are generated per profile, so the command
                 // has to be looked up at runtime instead of using a fixed id.
-                const termBtn = codeActions.createSpan({ cls: 'nexus-action-icon', text: '▶️', title: 'Open a terminal (Terminal plugin)' });
+                const termBtn = codeActions.createSpan({ cls: 'stylish-action-icon', text: '▶️', title: 'Open a terminal (Terminal plugin)' });
                 termBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     if (!this.isPluginActive('terminal')) {
@@ -981,36 +1311,48 @@ class NexusView extends ItemView {
                 });
             }
         });
+
+        if (visible.length < files.length) {
+            const more = fileList.createEl('button', {
+                cls: 'stylish-btn stylish-btn-secondary stylish-show-more',
+                text: `Show all ${files.length} files`
+            });
+            more.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.showAllFiles.add(key);
+                this.requestRender();
+            });
+        }
     }
 
     renderToolbar(parentEl, folderPath) {
-        const cardActions = parentEl.createDiv({ cls: 'nexus-card-actions' });
+        const cardActions = parentEl.createDiv({ cls: 'stylish-card-actions' });
 
-        const addNoteBtn = cardActions.createEl('button', { cls: 'nexus-add-btn', text: '➕ Note', title: 'Create a new Markdown note' });
+        const addNoteBtn = cardActions.createEl('button', { cls: 'stylish-add-btn', text: '➕ Note', title: 'Create a new Markdown note' });
         addNoteBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             this.createNewFile(folderPath, 'md');
         });
 
-        const templateBtn = cardActions.createEl('button', { cls: 'nexus-add-btn', text: '📋 Template', title: 'Create a note from a template' });
+        const templateBtn = cardActions.createEl('button', { cls: 'stylish-add-btn', text: '📋 Template', title: 'Create a note from a template' });
         templateBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             this.showTemplateMenu(e, folderPath);
         });
 
-        const drawBtn = cardActions.createEl('button', { cls: 'nexus-add-btn', text: '✏️ Draw', title: 'Create a new Excalidraw drawing' });
+        const drawBtn = cardActions.createEl('button', { cls: 'stylish-add-btn', text: '✏️ Draw', title: 'Create a new Excalidraw drawing' });
         drawBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             this.createNewExcalidrawFile(folderPath);
         });
 
-        const canvasBtn = cardActions.createEl('button', { cls: 'nexus-add-btn', text: '🎨 Canvas', title: 'Create a new canvas' });
+        const canvasBtn = cardActions.createEl('button', { cls: 'stylish-add-btn', text: '🎨 Canvas', title: 'Create a new canvas' });
         canvasBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             this.createNewFile(folderPath, 'canvas');
         });
 
-        const codeBtn = cardActions.createEl('button', { cls: 'nexus-add-btn', text: '💻 Code', title: 'Create a new code file' });
+        const codeBtn = cardActions.createEl('button', { cls: 'stylish-add-btn', text: '💻 Code', title: 'Create a new code file' });
         codeBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             this.createNewCodeFile(folderPath);
@@ -1034,6 +1376,11 @@ class NexusView extends ItemView {
             menu.addSeparator();
         }
 
+        if (this.plugin.clipboard) {
+            const clip = this.plugin.clipboard;
+            menu.addItem(i => i.setTitle(`Paste ${plural(clip.paths.length, 'file', 'files')} here`).setIcon('clipboard-paste').onClick(() => this.pasteAndRefresh(path)));
+            menu.addSeparator();
+        }
         menu.addItem(i => i.setTitle('Edit name and color…').setIcon('palette').onClick(() => this.editNodeDialog(entry)));
         menu.addItem(i => i.setTitle('Add subfolder…').setIcon('folder-plus').onClick(() => this.addChildDialog(entry)));
         if (parent) {
@@ -1048,7 +1395,7 @@ class NexusView extends ItemView {
 
         menu.addSeparator();
         menu.addItem(i => i.setTitle('Save this branch as template…').setIcon('save').onClick(() => {
-            new NexusInputModal(
+            new StylishInputModal(
                 this.app,
                 'Save branch as template',
                 node.name,
@@ -1058,7 +1405,7 @@ class NexusView extends ItemView {
             ).open();
         }));
         menu.addItem(i => i.setTitle('Insert template inside…').setIcon('download').onClick(() => {
-            new NexusTemplatesModal(this.app, this.plugin, {
+            new StylishTemplatesModal(this.app, this.plugin, {
                 mode: 'insert',
                 onPick: (t) => this.plugin.insertTemplate(entry, t.tree)
             }).open();
@@ -1067,7 +1414,7 @@ class NexusView extends ItemView {
         if (parent) {
             menu.addSeparator();
             menu.addItem(i => i.setTitle('Remove from hierarchy…').setIcon('trash-2').onClick(() => {
-                new NexusConfirmModal(
+                new StylishConfirmModal(
                     this.app,
                     `Remove "${node.name}" from the hierarchy?`,
                     `The folder and its subfolders disappear from the hierarchy. Files inside are moved to "${TEMP_FOLDER}" and folders left empty are deleted.`,
@@ -1086,7 +1433,7 @@ class NexusView extends ItemView {
 
     addChildDialog(entry) {
         const { node } = entry;
-        new NexusNodeModal(this.app, {
+        new StylishNodeModal(this.app, {
             title: `New subfolder in "${node.name}"`,
             initial: { name: '', label: '', color: node.color },
             submitText: 'Create',
@@ -1098,7 +1445,7 @@ class NexusView extends ItemView {
 
     addSiblingDialog(entry) {
         const { node, parent } = entry;
-        new NexusNodeModal(this.app, {
+        new StylishNodeModal(this.app, {
             title: `New folder next to "${node.name}"`,
             initial: { name: '', label: '', color: node.color },
             submitText: 'Create',
@@ -1110,7 +1457,7 @@ class NexusView extends ItemView {
 
     editNodeDialog(entry) {
         const { node, parent } = entry;
-        new NexusNodeModal(this.app, {
+        new StylishNodeModal(this.app, {
             title: `Edit "${node.name}"`,
             lockName: !!node.virtual,
             initial: { name: node.name, label: node.label || '', color: node.color },
@@ -1199,7 +1546,7 @@ class NexusView extends ItemView {
 
         const timestamp = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
 
-        new NexusInputModal(
+        new StylishInputModal(
             this.app,
             `New note from template (${templateFile.basename})`,
             `Note_${templateFile.basename}_${timestamp}`,
@@ -1226,7 +1573,7 @@ class NexusView extends ItemView {
 
         const timestamp = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
 
-        new NexusInputModal(
+        new StylishInputModal(
             this.app,
             'New Excalidraw drawing',
             `Drawing_${timestamp}`,
@@ -1276,7 +1623,7 @@ tags:
 
         const timestamp = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
 
-        new NexusInputModal(
+        new StylishInputModal(
             this.app,
             'New code file',
             `Script_${timestamp}.py`,
@@ -1315,7 +1662,7 @@ tags:
         const defaultName = extension === 'canvas' ? `Canvas_${timestamp}` : `Note_${timestamp}`;
         const modalTitle = extension === 'canvas' ? 'New canvas' : 'New Markdown note';
 
-        new NexusInputModal(
+        new StylishInputModal(
             this.app,
             modalTitle,
             defaultName,
@@ -1349,7 +1696,7 @@ tags:
 /* Settings tab                                                        */
 /* ------------------------------------------------------------------ */
 
-class NexusSettingTab extends PluginSettingTab {
+class StylishSettingTab extends PluginSettingTab {
     constructor(app, plugin) {
         super(app, plugin);
         this.plugin = plugin;
@@ -1383,17 +1730,18 @@ class NexusSettingTab extends PluginSettingTab {
 /* Plugin: state (hierarchy), templates, file reconciliation, sync     */
 /* ------------------------------------------------------------------ */
 
-class NexusHierarchyPlugin extends ObsidianPlugin {
+class StylishFoldersPlugin extends ObsidianPlugin {
     async onload() {
+        addIcon('folder-pen', `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(4.16)"><path d="M2 11.5V5a2 2 0 0 1 2-2h3.9c.7 0 1.3.3 1.7.9l.8 1.2c.4.6 1 .9 1.7.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9.5"/><path d="M11.378 13.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></g>`);
         this.suppressRename = false;
         await this.loadState();
 
         this.registerView(
-            VIEW_TYPE_NEXUS,
-            (leaf) => new NexusView(leaf, this)
+            VIEW_TYPE_STYLISH,
+            (leaf) => new StylishView(leaf, this)
         );
 
-        this.addRibbonIcon('layout-grid', 'Open Nexus navigator', () => {
+        this.addRibbonIcon('folder-pen', 'Open Stylish Folders', () => {
             this.activateView();
         });
 
@@ -1417,7 +1765,7 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
             id: 'manage-folder-templates',
             name: 'Manage folder templates',
             callback: () => {
-                new NexusTemplatesModal(this.app, this, { mode: 'manage' }).open();
+                new StylishTemplatesModal(this.app, this, { mode: 'manage' }).open();
             }
         });
 
@@ -1449,7 +1797,7 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
             callback: () => this.confirmUseVaultFolders()
         });
 
-        this.addSettingTab(new NexusSettingTab(this.app, this));
+        this.addSettingTab(new StylishSettingTab(this.app, this));
 
         // First run: a vault that already has folders is shown as it is; an empty vault gets the default hierarchy.
         this.app.workspace.onLayoutReady(() => this.initialSetup());
@@ -1461,11 +1809,11 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
 
     async activateView() {
         const { workspace } = this.app;
-        let leaf = workspace.getLeavesOfType(VIEW_TYPE_NEXUS)[0];
+        let leaf = workspace.getLeavesOfType(VIEW_TYPE_STYLISH)[0];
 
         if (!leaf) {
             leaf = workspace.getLeaf('tab');
-            await leaf.setViewState({ type: VIEW_TYPE_NEXUS, active: true });
+            await leaf.setViewState({ type: VIEW_TYPE_STYLISH, active: true });
         }
 
         workspace.revealLeaf(leaf);
@@ -1473,12 +1821,12 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
 
     async activateSidebarView() {
         const { workspace } = this.app;
-        let leaf = workspace.getLeavesOfType(VIEW_TYPE_NEXUS)[0];
+        let leaf = workspace.getLeavesOfType(VIEW_TYPE_STYLISH)[0];
 
         if (!leaf) {
             leaf = workspace.getLeftLeaf(false);
             if (!leaf) return;
-            await leaf.setViewState({ type: VIEW_TYPE_NEXUS, active: true });
+            await leaf.setViewState({ type: VIEW_TYPE_STYLISH, active: true });
         }
 
         workspace.revealLeaf(leaf);
@@ -1520,7 +1868,7 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
     }
 
     refreshViews() {
-        this.app.workspace.getLeavesOfType(VIEW_TYPE_NEXUS).forEach(leaf => {
+        this.app.workspace.getLeavesOfType(VIEW_TYPE_STYLISH).forEach(leaf => {
             if (leaf.view && typeof leaf.view.requestRender === 'function') leaf.view.requestRender();
         });
     }
@@ -1569,7 +1917,7 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
     }
 
     confirmUseVaultFolders() {
-        new NexusConfirmModal(
+        new StylishConfirmModal(
             this.app,
             'Show all vault folders?',
             'The current hierarchy, with its colors and labels, is replaced by the real folders of this vault, shown without colors. No file or folder is moved or deleted.',
@@ -1594,6 +1942,7 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
         const entry = this.findEntry(oldPath);
         const target = this.findEntry(destPath);
         if (!entry || !entry.parent || !target) return false;
+        await this.loadChildren(target);
         const name = entry.node.name;
         if (destPath === oldPath || destPath.startsWith(oldPath + '/')) {
             new Notice('A folder cannot be moved into itself.');
@@ -1633,6 +1982,11 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
     async setCollapsed(path, value) {
         if (value) this.collapsed[path] = true;
         else delete this.collapsed[path];
+        if (!value) {
+            // Opening a folder reads its subfolders from the vault for the first time
+            const entry = this.findEntry(path);
+            if (entry && entry.node.lazy) await this.loadChildren(entry);
+        }
         await this.saveState();
         this.refreshViews();
     }
@@ -1640,7 +1994,7 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
     async setSubtreeCollapsed(entry, value) {
         // Collapse or expand the folder and all of its descendants
         flatten(entry.node, parentOf(entry.path)).forEach(e => {
-            if (value) this.collapsed[e.path] = true;
+            if (value || e.node.lazy) this.collapsed[e.path] = true;   // unloaded folders stay closed
             else delete this.collapsed[e.path];
         });
         await this.saveState();
@@ -1650,7 +2004,7 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
     async setAllCollapsed(value) {
         // "Collapse all" keeps the root open so the structure stays navigable
         flatten(this.tree).forEach(e => {
-            if (value && e.depth > 0) this.collapsed[e.path] = true;
+            if (value ? e.depth > 0 : e.node.lazy) this.collapsed[e.path] = true;   // "expand all" never loads whole vaults
             else delete this.collapsed[e.path];
         });
         await this.saveState();
@@ -1685,6 +2039,7 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
     }
 
     async addChild(entry, data) {
+        await this.loadChildren(entry);
         if (!this.canGrow(entry.depth, 1, 1)) return false;
         const node = { name: data.name, color: data.color || null, children: [] };
         if (data.label) node.label = data.label;
@@ -1839,29 +2194,12 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
         };
         prune(this.tree, rootPath);
 
-        // 2) Folders created outside the plugin
-        let count = flatten(this.tree).length;
+        // 2) Folders created outside the plugin. Only folders that were already read are scanned: the others are
+        //    read when opened (see loadChildren), so even huge vaults stay light.
+        const counter = { n: flatten(this.tree).length };
         const discover = (node, path, depth) => {
-            const folder = this.folderAt(path);
-            if (folder instanceof TFolder) {
-                const taken = new Set(node.children.map(c => c.name.toLowerCase()));
-                const subs = folder.children
-                    .filter(c => c instanceof TFolder)
-                    .sort((a, b) => a.name.localeCompare(b.name));
-                for (const sub of subs) {
-                    if (taken.has(sub.name.toLowerCase())) continue;
-                    if (validateFolderName(sub.name, false)) continue; // hidden or unsupported names
-                    if (node.virtual && sub.name.toLowerCase() === TEMP_FOLDER.toLowerCase()) continue;
-                    if (depth + 1 > MAX_DEPTH || count >= MAX_NODES) {
-                        result.skipped++;
-                        continue;
-                    }
-                    node.children.push({ name: sub.name, color: null, children: [] });
-                    taken.add(sub.name.toLowerCase());
-                    count++;
-                    result.added.push(joinPath(path, sub.name));
-                }
-            }
+            if (node.lazy) return;
+            this.addMissingChildren(node, path, depth, result, counter);
             for (const c of node.children) discover(c, joinPath(path, c.name), depth + 1);
         };
         discover(this.tree, rootPath, 0);
@@ -1872,6 +2210,42 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
             this.refreshViews();
         }
         return result;
+    }
+
+    // Adds the real subfolders of a hierarchy folder that the hierarchy does not know yet. They are added without
+    // color and "lazy": their own subfolders are read only when the user opens them.
+    addMissingChildren(node, path, depth, result, counter) {
+        const folder = this.folderAt(path);
+        if (!(folder instanceof TFolder)) return;
+        const taken = new Set(node.children.map(c => c.name.toLowerCase()));
+        const subs = folder.children
+            .filter(c => c instanceof TFolder)
+            .sort((a, b) => a.name.localeCompare(b.name));
+        for (const sub of subs) {
+            if (taken.has(sub.name.toLowerCase())) continue;
+            if (validateFolderName(sub.name, false)) continue; // hidden or unsupported names
+            if (node.virtual && sub.name.toLowerCase() === TEMP_FOLDER.toLowerCase()) continue;
+            if (depth + 1 > MAX_DEPTH || counter.n >= MAX_NODES) {
+                result.skipped++;
+                continue;
+            }
+            const childPath = joinPath(path, sub.name);
+            node.children.push({ name: sub.name, color: null, children: [], lazy: true });
+            this.collapsed[childPath] = true;
+            taken.add(sub.name.toLowerCase());
+            counter.n++;
+            result.added.push(childPath);
+        }
+    }
+
+    // Reads the subfolders of a folder opened for the first time
+    async loadChildren(entry) {
+        if (!entry.node.lazy) return;
+        const result = { added: [], skipped: 0 };
+        this.addMissingChildren(entry.node, entry.path, entry.depth, result, { n: flatten(this.tree).length });
+        delete entry.node.lazy;
+        this.markKnown();
+        if (result.skipped) new Notice(`${plural(result.skipped, 'folder', 'folders')} skipped (limit reached).`);
     }
 
     notifySync(result) {
@@ -1915,6 +2289,146 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
             }
         }
         return best.length === 1 ? best[0] : null;
+    }
+
+    /* ---------------- File operations (menu, clipboard, merge) ---------------- */
+
+    // A free path inside a folder: "name.md", then "name (2).md", ...
+    freePath(folder, name) {
+        const dot = name.lastIndexOf('.');
+        const base = dot > 0 ? name.slice(0, dot) : name;
+        const ext = dot > 0 ? name.slice(dot) : '';
+        let target = joinPath(folder, name);
+        let i = 2;
+        while (this.app.vault.getAbstractFileByPath(target)) target = joinPath(folder, `${base} (${i++})${ext}`);
+        return target;
+    }
+
+    filesFromPaths(paths) {
+        return paths.map(p => this.app.vault.getAbstractFileByPath(p)).filter(f => f instanceof TFile);
+    }
+
+    setClipboard(mode, files) {
+        this.clipboard = { mode, paths: files.map(f => f.path) };
+        new Notice(`${mode === 'cut' ? 'Cut' : 'Copied'} ${plural(files.length, 'file', 'files')}.`);
+    }
+
+    async moveFilesTo(files, dest) {
+        let done = 0;
+        await this.ensureFolderPathExists(dest);
+        for (const file of files) {
+            if (parentOf(file.path) === dest) continue;
+            try {
+                await this.moveFileTo(file, dest);
+                done++;
+            } catch (err) {
+                new Notice(`Could not move ${file.name}: ${err.message}`);
+            }
+        }
+        if (done) new Notice(`Moved ${plural(done, 'file', 'files')} to ${dest || '/'}.`);
+        return done;
+    }
+
+    async pasteInto(dest) {
+        const clip = this.clipboard;
+        if (!clip) return 0;
+        const files = this.filesFromPaths(clip.paths);
+        if (files.length === 0) {
+            new Notice('The copied files no longer exist.');
+            this.clipboard = null;
+            return 0;
+        }
+        if (clip.mode === 'cut') {
+            const done = await this.moveFilesTo(files, dest);
+            this.clipboard = null;
+            return done;
+        }
+        let done = 0;
+        await this.ensureFolderPathExists(dest);
+        for (const file of files) {
+            try {
+                await this.app.vault.copy(file, this.freePath(dest, file.name));
+                done++;
+            } catch (err) {
+                new Notice(`Could not copy ${file.name}: ${err.message}`);
+            }
+        }
+        if (done) new Notice(`Pasted ${plural(done, 'file', 'files')} in ${dest || '/'}.`);
+        return done;
+    }
+
+    // The new name includes the extension
+    async renameFileFull(file, newName) {
+        const err = validateFullFileName(newName);
+        if (err) {
+            new Notice(err);
+            return false;
+        }
+        if (newName === file.name) return false;
+        const target = joinPath(parentOf(file.path), newName);
+        if (this.app.vault.getAbstractFileByPath(target)) {
+            new Notice(`"${target}" already exists.`);
+            return false;
+        }
+        try {
+            await this.app.fileManager.renameFile(file, target);
+            return true;
+        } catch (e) {
+            new Notice(`Could not rename the file: ${e.message}`);
+            return false;
+        }
+    }
+
+    // permanent = delete for good; otherwise Obsidian's own "deleted files" setting decides (system trash, .trash folder, or permanent)
+    async deleteFiles(files, permanent) {
+        let done = 0;
+        for (const file of files) {
+            try {
+                if (permanent) await this.app.vault.delete(file, true);
+                else await this.app.fileManager.trashFile(file);
+                done++;
+            } catch (err) {
+                new Notice(`Could not delete ${file.name}: ${err.message}`);
+            }
+        }
+        if (done) new Notice(`${permanent ? 'Deleted' : 'Moved to trash:'} ${plural(done, 'file', 'files')}.`);
+        return done;
+    }
+
+    mergeProblem(files) {
+        if (files.length < 2) return 'Select at least two files to merge.';
+        const ext = files[0].extension.toLowerCase();
+        if (!MERGEABLE_EXTENSIONS.includes(ext)) return `Files of type .${files[0].extension} cannot be merged as text.`;
+        if (files.some(f => f.extension.toLowerCase() !== ext)) return 'Only files with the same extension can be merged.';
+        return null;
+    }
+
+    // mode "into": everything goes into the first file and the others are removed.
+    // mode "copy": a new file is created next to the first one, the sources stay as they are.
+    async mergeFiles(files, mode, copyName) {
+        const problem = this.mergeProblem(files);
+        if (problem) {
+            new Notice(problem);
+            return null;
+        }
+        try {
+            const parts = [];
+            for (const f of files) parts.push((await this.app.vault.read(f)).replace(/\s+$/, ''));
+            const text = parts.join('\n\n') + '\n';
+            let result;
+            if (mode === 'copy') {
+                result = await this.app.vault.create(this.freePath(parentOf(files[0].path), copyName), text);
+            } else {
+                await this.app.vault.modify(files[0], text);
+                result = files[0];
+                for (const f of files.slice(1)) await this.app.fileManager.trashFile(f);
+            }
+            new Notice(`Merged ${files.length} files into "${result.name}".`);
+            return result;
+        } catch (err) {
+            new Notice(`Could not merge the files: ${err.message}`);
+            return null;
+        }
     }
 
     async moveFileTo(file, destFolder) {
@@ -2008,6 +2522,7 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
         const raw = obj.tree && typeof obj.tree === 'object' ? obj.tree : obj;
         const tree = sanitizeNode(raw, 0, { count: 0 }, true);
         if (!tree) return null;
+        stripLazy(tree);
         const name = (typeof obj.name === 'string' && obj.name.trim()) ? obj.name.trim() : (fallbackName || tree.name);
         return { name, tree };
     }
@@ -2032,14 +2547,14 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
                 }
             }
         } catch (err) {
-            console.error('Nexus Hierarchy Navigator: could not read the templates folder', err);
+            console.error('Stylish Folders: could not read the templates folder', err);
         }
         return out;
     }
 
     templatePayload(name, branch) {
-        const tree = sanitizeNode(clone(branch), 0, { count: 0 }, true);
-        return { nexusTemplate: 1, name, tree };
+        const tree = stripLazy(sanitizeNode(clone(branch), 0, { count: 0 }, true));
+        return { stylishTemplate: 1, name, tree };
     }
 
     async saveTemplate(name, branch) {
@@ -2138,4 +2653,4 @@ class NexusHierarchyPlugin extends ObsidianPlugin {
     }
 }
 
-module.exports = NexusHierarchyPlugin;
+module.exports = StylishFoldersPlugin;
