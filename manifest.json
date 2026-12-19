@@ -1,7 +1,7 @@
 {
   "id": "stylishfolders",
   "name": "Stylish Folders",
-  "version": "1.4.0",
+  "version": "1.0.0",
   "minAppVersion": "1.6.6",
   "description": "Browse your vault as a colored, collapsible folder hierarchy with custom subfolders, reusable JSON folder templates, quick note creation and one-click sync.",
   "author": "Panny-Absurdit45",
